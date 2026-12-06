@@ -8,6 +8,7 @@ import {
   Globe,
   MessageCircle,
   QrCode,
+  RefreshCw,
   Share,
   Smartphone,
   Wifi
@@ -94,6 +95,27 @@ export function DownloadAppPage({
               >
                 {isHttps ? '✓ HTTPS Active' : isLocalhost ? 'Localhost Mode' : 'HTTP (Non-HTTPS)'}
               </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    if ('caches' in window) {
+                      const keys = await caches.keys();
+                      await Promise.all(keys.map((k) => caches.delete(k)));
+                    }
+                    if ('serviceWorker' in navigator) {
+                      const regs = await navigator.serviceWorker.getRegistrations();
+                      await Promise.all(regs.map((r) => r.unregister()));
+                    }
+                  } finally {
+                    window.location.reload();
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-white hover:bg-white/25"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Force Update App (v2.0)</span>
+              </button>
             </div>
           </div>
 

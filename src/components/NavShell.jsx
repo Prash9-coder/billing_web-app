@@ -57,7 +57,7 @@ export function NavShell({
                   : settings.shopName}
               </p>
               <p className="text-[11px] font-medium text-slate-500">
-                {settings.deviceName} • Code: {settings.shopCode}
+                {settings.deviceName} • Code: {settings.shopCode} • v2.0
               </p>
             </div>
           </div>
