@@ -115,19 +115,31 @@ test('billing math, UPI URI, WhatsApp text, and CSV round-trip', () => {
     subtotal: 155,
     discount: 0,
     total: 155,
+    totalSavings: 12,
     paymentMode: 'upi',
     cashPaid: 0,
     upiPaid: 155,
     udhaarAmount: 0,
     changeReturned: 0,
+    customerName: 'Ramesh Garu',
+    customerPhone: '9848012345',
     status: 'completed',
     createdAt: Date.now(),
     updatedAt: Date.now()
   };
-  const waText = formatWhatsAppBillText(bill, settings);
-  assert.ok(waText.includes('Kalyani Kirana & General Store'));
-  assert.ok(waText.includes('Toor Dal'));
-  assert.ok(waText.includes('₹155'));
+  const waDetailed = formatWhatsAppBillText(bill, { ...settings, whatsappTemplateStyle: 'detailed' });
+  assert.ok(waDetailed.includes('KALYANI KIRANA & GENERAL STORE'));
+  assert.ok(waDetailed.includes('Ramesh Garu'));
+  assert.ok(waDetailed.includes('YOU SAVED: ₹12'));
+  assert.ok(waDetailed.includes('Toor Dal'));
+  assert.ok(waDetailed.includes('₹155'));
+
+  const waBilingual = formatWhatsAppBillText(bill, { ...settings, whatsappTemplateStyle: 'bilingual' });
+  assert.ok(waBilingual.includes('కస్టమర్'));
+  assert.ok(waBilingual.includes('Ramesh Garu'));
+
+  const waCompact = formatWhatsAppBillText(bill, { ...settings, whatsappTemplateStyle: 'compact' });
+  assert.ok(waCompact.includes('TOTAL: ₹155'));
 });
 
 test('2-device live sync, atomic stock deduction, void restore, and khata balance', async () => {

@@ -165,39 +165,118 @@ export function parseVoiceItemQuery(transcript, products) {
   return { qty, product: bestScore >= 3 ? best : null, queryText };
 }
 
+export const WHATSAPP_TEMPLATE_STYLES = [
+  { id: 'detailed', label: 'Detailed E-Receipt (Recommended)' },
+  { id: 'bilingual', label: 'Telugu + English Receipt (తెలుగు + EN)' },
+  { id: 'compact', label: 'Short / Compact Receipt' }
+];
+
 export function formatWhatsAppBillText(bill, settings) {
+  const style = settings?.whatsappTemplateStyle || 'detailed';
   const dateStr = new Date(bill.createdAt).toLocaleString('en-IN', {
     dateStyle: 'medium',
     timeStyle: 'short'
   });
+  const shopName = settings?.shopName || 'Kalyani Kirana & General Store';
+  const shopNameTe = settings?.shopNameTe || 'కళ్యాణి కిరాణా & జనరల్ స్టోర్';
+  const customerLine = bill.customerName
+    ? `${bill.customerName}${bill.customerPhone ? ` (${bill.customerPhone})` : ''}`
+    : bill.customerPhone || '';
+
+  if (style === 'compact') {
+    const lines = [
+      `🏪 *${shopName}*`,
+      `Bill *#${bill.billNumber}* • ${dateStr}`,
+      ...(customerLine ? [`Customer: *${customerLine}*`] : []),
+      '--------------------',
+      ...bill.items.map(
+        (item) => `• ${item.name} (${item.qty} ${item.unit}) = *${formatRupees(item.lineTotal)}*`
+      ),
+      '--------------------',
+      ...(bill.discount > 0 ? [`Discount: -${formatRupees(bill.discount)}`] : []),
+      `*TOTAL: ${formatRupees(bill.total)}* (${bill.paymentMode.toUpperCase()})`,
+      ...((bill.totalSavings || 0) > 0
+        ? [`🎉 Saved: *${formatRupees(bill.totalSavings)}*`]
+        : []),
+      '🙏 Thank you! Visit again.'
+    ];
+    return lines.join('\n');
+  }
+
+  if (style === 'bilingual') {
+    const lines = [
+      `🏪 *${shopName}*`,
+      `*${shopNameTe}*`,
+      ...(settings?.shopAddress ? [`📍 ${settings.shopAddress}`] : []),
+      ...(settings?.ownerPhone ? [`📞 ${settings.ownerPhone}`] : []),
+      '━━━━━━━━━━━━━━━━━━',
+      `🧾 *బిల్లు / E-BILL: #${bill.billNumber}*`,
+      `🕒 ${dateStr}`,
+      ...(customerLine ? [`👤 కస్టమర్ / Customer: *${customerLine}*`] : []),
+      '━━━━━━━━━━━━━━━━━━',
+      '🛒 *సరుకుల వివరాలు / ITEMS*',
+      ...bill.items.map(
+        (item, idx) =>
+          `${idx + 1}. ${item.nameTe ? `${item.nameTe} (${item.name})` : item.name}\n   ${item.qty} ${item.unit} × ${formatRupees(item.unitPrice)}  ➜  *${formatRupees(item.lineTotal)}*`
+      ),
+      '━━━━━━━━━━━━━━━━━━',
+      ...(bill.discount > 0
+        ? [
+            `Subtotal: ${formatRupees(bill.subtotal)}`,
+            `Discount: -${formatRupees(bill.discount)}`
+          ]
+        : []),
+      ...((bill.totalSavings || 0) > 0
+        ? [`✨ *మీ ఆదా / You Saved: ${formatRupees(bill.totalSavings)}* ✨`]
+        : []),
+      `💰 *మొత్తం / GRAND TOTAL: ${formatRupees(bill.total)}*`,
+      `💳 చెల్లింపు / Paid via: *${bill.paymentMode.toUpperCase()}*`,
+      ...(bill.udhaarAmount > 0
+        ? [`📒 అప్పు / Udhaar Added: *${formatRupees(bill.udhaarAmount)}*`]
+        : []),
+      '━━━━━━━━━━━━━━━━━━',
+      '🙏 *ధన్యవాదాలు! మళ్ళీ విచ్చేయండి.*',
+      `_${shopName}_`
+    ];
+    return lines.join('\n');
+  }
+
+  // Default: Detailed E-Receipt
   const lines = [
-    `*${settings.shopName || 'Kirana Store'}*`,
-    ...(settings.shopAddress ? [settings.shopAddress] : []),
-    `Bill: ${bill.billNumber} | ${dateStr}`,
-    '------------------------'
+    `🏪 *${shopName.toUpperCase()}*`,
+    ...(settings?.shopAddress ? [`📍 ${settings.shopAddress}`] : []),
+    ...(settings?.ownerPhone ? [`📞 ${settings.ownerPhone}`] : []),
+    '━━━━━━━━━━━━━━━━━━',
+    '🧾 *DIGITAL BILL RECEIPT*',
+    `• Bill No: *#${bill.billNumber}*`,
+    `• Date: ${dateStr}`,
+    ...(customerLine ? [`• Customer: *${customerLine}*`] : []),
+    '━━━━━━━━━━━━━━━━━━',
+    '🛒 *ITEMS PURCHASED*',
+    ...bill.items.map(
+      (item, idx) =>
+        `${idx + 1}. ${item.name}\n   ${item.qty} ${item.unit} × ${formatRupees(item.unitPrice)}  ➜  *${formatRupees(item.lineTotal)}*`
+    ),
+    '━━━━━━━━━━━━━━━━━━',
+    ...(bill.discount > 0
+      ? [
+          `Subtotal: ${formatRupees(bill.subtotal)}`,
+          `Extra Discount: -${formatRupees(bill.discount)}`
+        ]
+      : []),
+    ...((bill.totalSavings || 0) > 0
+      ? [`✨ *YOU SAVED: ${formatRupees(bill.totalSavings)}* ✨`]
+      : []),
+    `💰 *GRAND TOTAL: ${formatRupees(bill.total)}*`,
+    `💳 Payment: *${bill.paymentMode.toUpperCase()}*`,
+    ...(bill.paymentMode === 'split'
+      ? [`   (Cash ${formatRupees(bill.cashPaid)} + UPI ${formatRupees(bill.upiPaid)})`]
+      : []),
+    ...(bill.udhaarAmount > 0 ? [`📒 Udhaar Added: *${formatRupees(bill.udhaarAmount)}*`] : []),
+    '━━━━━━━━━━━━━━━━━━',
+    '🙏 _Thank you for shopping with us!_',
+    `_Visit again — ${shopName}_`
   ];
-
-  for (const item of bill.items) {
-    lines.push(
-      `${item.name} (${item.qty} ${item.unit} x ₹${item.unitPrice}) = ${formatRupees(item.lineTotal)}`
-    );
-  }
-
-  lines.push('------------------------');
-  if (bill.discount > 0) {
-    lines.push(`Subtotal: ${formatRupees(bill.subtotal)}`);
-    lines.push(`Discount: -${formatRupees(bill.discount)}`);
-  }
-  lines.push(`*Total: ${formatRupees(bill.total)}*`);
-  if ((bill.totalSavings || 0) > 0) {
-    lines.push(`You Saved: *${formatRupees(bill.totalSavings)}*`);
-  }
-  lines.push(`Paid via: ${bill.paymentMode.toUpperCase()}`);
-
-  if (bill.udhaarAmount > 0) {
-    lines.push(`Udhaar Added: ${formatRupees(bill.udhaarAmount)}`);
-  }
-  lines.push('Thank you! Visit again.');
   return lines.join('\n');
 }
 

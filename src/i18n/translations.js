@@ -2,6 +2,7 @@ export const TRANSLATIONS = {
   en: {
     appName: 'KiranaBill',
     navPos: 'Billing',
+    navHistory: 'History',
     navCatalog: 'Stock',
     navKhata: 'Khata',
     navReports: 'Sales',
@@ -104,6 +105,7 @@ export const TRANSLATIONS = {
   te: {
     appName: 'కిరాణా బిల్ (KiranaBill)',
     navPos: 'బిల్లింగ్',
+    navHistory: 'బిల్లుల చరిత్ర',
     navCatalog: 'సరుకులు',
     navKhata: 'ఖాతా',
     navReports: 'లెక్కలు',

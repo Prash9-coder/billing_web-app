@@ -4,6 +4,7 @@ import { Lock, X } from 'lucide-react';
 import { NavShell } from './components/NavShell.jsx';
 import { db, ensureShopSettings, saveSettingsLocal } from './db/localDb.js';
 import { TRANSLATIONS } from './i18n/translations.js';
+import { BillHistoryPage } from './pages/BillHistoryPage.jsx';
 import { CatalogPage } from './pages/CatalogPage.jsx';
 import { DownloadAppPage } from './pages/DownloadAppPage.jsx';
 import { KhataPage } from './pages/KhataPage.jsx';
@@ -176,6 +177,18 @@ export function App() {
       >
         {activeTab === 'pos' && (
           <PosPage settings={settings} t={t} ownerUnlocked={ownerUnlocked} />
+        )}
+        {activeTab === 'history' && (
+          <BillHistoryPage
+            settings={settings}
+            t={t}
+            ownerUnlocked={ownerUnlocked}
+            onRequestUnlock={() => {
+              setPinInput('');
+              setPinError(false);
+              setPinModalOpen(true);
+            }}
+          />
         )}
         {activeTab === 'catalog' && (
           <CatalogPage settings={settings} t={t} ownerUnlocked={ownerUnlocked} />

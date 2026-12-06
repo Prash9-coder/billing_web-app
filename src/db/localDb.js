@@ -82,6 +82,7 @@ export async function ensureShopSettings() {
       whatsappToken: '',
       whatsappTemplateName: '',
       whatsappWebhookUrl: '',
+      whatsappTemplateStyle: 'detailed',
       lastSyncedAt: 0
     };
     await db.settings.put(existing);
@@ -96,7 +97,8 @@ export async function ensureShopSettings() {
       whatsappPhoneNumberId: '',
       whatsappToken: '',
       whatsappTemplateName: '',
-      whatsappWebhookUrl: ''
+      whatsappWebhookUrl: '',
+      whatsappTemplateStyle: 'detailed'
     };
     for (const [k, v] of Object.entries(defaults)) {
       if (existing[k] === undefined) {

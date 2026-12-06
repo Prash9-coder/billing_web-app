@@ -3,6 +3,7 @@ import {
   BookOpen,
   Download,
   Globe,
+  History,
   Lock,
   Package,
   RefreshCw,
@@ -28,10 +29,10 @@ export function NavShell({
 }) {
   const navItems = [
     { id: 'pos', label: t.navPos, icon: ScanBarcode },
+    { id: 'history', label: t.navHistory, icon: History },
     { id: 'catalog', label: t.navCatalog, icon: Package },
     { id: 'khata', label: t.navKhata, icon: BookOpen },
     { id: 'reports', label: t.navReports, icon: BarChart3 },
-    { id: 'download', label: t.navDownload, icon: Download },
     { id: 'settings', label: t.navSettings, icon: Settings }
   ];
 
@@ -57,22 +58,27 @@ export function NavShell({
                   : settings.shopName}
               </p>
               <p className="text-[11px] font-medium text-slate-500">
-                {settings.deviceName} • Code: {settings.shopCode} • v2.0
+                {settings.deviceName} • Code: {settings.shopCode} • v2.1
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {showInstallBanner && activeTab !== 'download' && (
-              <button
-                type="button"
-                onClick={onGoToDownload}
-                className="hidden items-center gap-1 rounded-xl bg-amber-100 px-3 py-1.5 text-xs font-extrabold text-amber-900 hover:bg-amber-200 sm:flex"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Install App
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onGoToDownload}
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition ${
+                activeTab === 'download'
+                  ? 'bg-teal-700 text-white'
+                  : showInstallBanner
+                    ? 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+              title={t.navDownload}
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{showInstallBanner ? 'Install App' : t.navDownload}</span>
+            </button>
 
             {settings.ownerPin && (
               <button
@@ -144,6 +150,18 @@ export function NavShell({
               <span>{label}</span>
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => onSelectTab('download')}
+            className={`mt-2 flex items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-bold transition ${
+              activeTab === 'download'
+                ? 'bg-teal-700 text-white shadow-sm'
+                : 'border border-dashed border-slate-300 text-slate-600 hover:bg-white hover:text-slate-900'
+            }`}
+          >
+            <Download className="h-4 w-4" />
+            <span>{t.navDownload}</span>
+          </button>
         </aside>
 
         <main className="min-w-0 flex-1">{children}</main>

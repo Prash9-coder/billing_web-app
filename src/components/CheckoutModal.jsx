@@ -51,10 +51,13 @@ export function CheckoutModal({
   const [inlineUpiId, setInlineUpiId] = useState('');
   const [savingUpi, setSavingUpi] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [customerNameInput, setCustomerNameInput] = useState('');
+  const [customerPhoneInput, setCustomerPhoneInput] = useState('');
   const [showNewCustomer, setShowNewCustomer] = useState(false);
   const [newCustName, setNewCustName] = useState('');
   const [newCustPhone, setNewCustPhone] = useState('');
   const [whatsappPhone, setWhatsappPhone] = useState('');
+  const [showWaPreview, setShowWaPreview] = useState(false);
   const [waStatus, setWaStatus] = useState(null);
   const [waSending, setWaSending] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -69,8 +72,11 @@ export function CheckoutModal({
       setUpiConfirmed(false);
       setInlineUpiId(settings.upiId);
       setSelectedCustomerId('');
+      setCustomerNameInput('');
+      setCustomerPhoneInput('');
       setShowNewCustomer(false);
       setWhatsappPhone('');
+      setShowWaPreview(false);
       setWaStatus(null);
       setWaSending(false);
       setCompletedBill(null);
@@ -150,6 +156,7 @@ export function CheckoutModal({
     if (!canParkPending) return;
     setSaving(true);
     try {
+      const matchedCust = customers.find((c) => c.id === selectedCustomerId);
       const now = Date.now();
       const pending = {
         id: generateId('pend'),
@@ -160,10 +167,14 @@ export function CheckoutModal({
         subtotal,
         discount,
         total,
+        totalSavings,
         paymentMode: mode === 'split' ? 'split' : 'upi',
         cashPaid: mode === 'split' ? splitCashNum : 0,
         upiAmount: mode === 'split' ? splitUpiRemaining : total,
         upiIdSnapshot: settings.upiId,
+        customerId: matchedCust?.id,
+        customerName: customerNameInput.trim() || matchedCust?.name || undefined,
+        customerPhone: customerPhoneInput.trim() || matchedCust?.phone || undefined,
         status: 'waiting',
         createdAt: now,
         updatedAt: now
@@ -180,6 +191,8 @@ export function CheckoutModal({
     setSaving(true);
     try {
       const cust = customers.find((c) => c.id === selectedCustomerId);
+      const finalName = cust?.name || customerNameInput.trim() || undefined;
+      const finalPhone = cust?.phone || customerPhoneInput.trim() || undefined;
       const now = Date.now();
       const bill = {
         id: generateId('bill'),
@@ -197,15 +210,15 @@ export function CheckoutModal({
         udhaarAmount: mode === 'udhaar' ? total : 0,
         changeReturned: changeToReturn,
         customerId: cust?.id,
-        customerName: cust?.name,
-        customerPhone: cust?.phone,
+        customerName: finalName,
+        customerPhone: finalPhone,
         status: 'completed',
         createdAt: now,
         updatedAt: now
       };
       await onConfirmBill(bill);
-      if (cust?.phone) {
-        setWhatsappPhone(cust.phone);
+      if (finalPhone) {
+        setWhatsappPhone(finalPhone);
       }
       setCompletedBill(bill);
     } finally {
@@ -272,6 +285,7 @@ export function CheckoutModal({
               </p>
               <p className="text-sm font-medium text-slate-500">
                 Bill #{completedBill.billNumber} • {completedBill.paymentMode.toUpperCase()}
+                {completedBill.customerName ? ` • ${completedBill.customerName}` : ''}
               </p>
               {completedBill.changeReturned > 0 && (
                 <p className="mt-2 inline-block rounded-xl bg-amber-100 px-4 py-1.5 text-sm font-bold text-amber-900">
@@ -286,9 +300,18 @@ export function CheckoutModal({
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left">
-              <label className="block text-xs font-semibold text-slate-600">
-                Customer WhatsApp Number {settings.whatsappMode !== 'link' ? '*' : '(optional)'}
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-600">
+                  Customer WhatsApp Number {settings.whatsappMode !== 'link' ? '*' : '(optional)'}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowWaPreview((v) => !v)}
+                  className="text-[11px] font-bold text-teal-700 hover:underline"
+                >
+                  {showWaPreview ? 'Hide Template' : 'Preview Bill'}
+                </button>
+              </div>
               <div className="mt-1.5 flex gap-2">
                 <input
                   type="tel"
@@ -307,6 +330,11 @@ export function CheckoutModal({
                   {waSending ? 'Sending...' : t.shareWhatsapp}
                 </button>
               </div>
+              {showWaPreview && (
+                <pre className="mt-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-3 font-sans text-[11px] leading-relaxed text-slate-800">
+                  {formatWhatsAppBillText(completedBill, settings)}
+                </pre>
+              )}
               {waStatus && (
                 <p
                   className={`mt-2 text-xs font-bold ${
@@ -328,6 +356,64 @@ export function CheckoutModal({
           </div>
         ) : (
           <div className="space-y-4 p-5">
+            {mode !== 'udhaar' && (
+              <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Customer Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    list="kirana-customer-names"
+                    value={customerNameInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomerNameInput(val);
+                      const found = customers.find(
+                        (c) => !c.deleted && c.name.toLowerCase() === val.trim().toLowerCase()
+                      );
+                      if (found && found.phone && !customerPhoneInput) {
+                        setCustomerPhoneInput(found.phone);
+                      }
+                    }}
+                    placeholder="e.g. Ramesh Garu"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium focus:border-teal-600 focus:outline-none"
+                  />
+                  <datalist id="kirana-customer-names">
+                    {customers
+                      .filter((c) => !c.deleted)
+                      .map((c) => (
+                        <option key={c.id} value={c.name} />
+                      ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Mobile / WhatsApp (Optional)
+                  </label>
+                  <input
+                    type="tel"
+                    value={customerPhoneInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomerPhoneInput(val);
+                      const digits = val.replace(/\D/g, '');
+                      if (digits.length >= 10) {
+                        const found = customers.find(
+                          (c) => !c.deleted && c.phone.replace(/\D/g, '').endsWith(digits.slice(-10))
+                        );
+                        if (found && !customerNameInput) {
+                          setCustomerNameInput(found.name);
+                        }
+                      }
+                    }}
+                    placeholder="10-digit mobile"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-4 gap-2">
               {[
                 { id: 'cash', label: t.payCash, icon: Banknote },

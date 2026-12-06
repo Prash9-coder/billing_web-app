@@ -20,7 +20,11 @@ import {
 } from '../db/localDb.js';
 import { syncEngine } from '../sync/syncEngine.js';
 import { deliverWhatsAppMessage } from '../sync/whatsapp.js';
-import { generateShopCode } from '../utils/billing.js';
+import {
+  formatWhatsAppBillText,
+  generateShopCode,
+  WHATSAPP_TEMPLATE_STYLES
+} from '../utils/billing.js';
 
 export function SettingsPage({ settings, syncStatus, t }) {
   const [form, setForm] = useState(settings);
@@ -159,13 +163,26 @@ export function SettingsPage({ settings, syncStatus, t }) {
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600">
-                Owner Phone / Address
+                Shop Phone (shown on WhatsApp Bills)
+              </label>
+              <input
+                type="tel"
+                value={form.ownerPhone ?? ''}
+                onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })}
+                placeholder="e.g. 9848012345"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Shop Address
               </label>
               <input
                 type="text"
                 value={form.shopAddress}
                 onChange={(e) => setForm({ ...form, shopAddress: e.target.value })}
-                placeholder="Street, Area, Phone"
+                placeholder="Main Road, Area"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
@@ -278,20 +295,82 @@ export function SettingsPage({ settings, syncStatus, t }) {
             to send receipts directly in the background when you tap WhatsApp Bill.
           </p>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">
-              WhatsApp Sending Mode
-            </label>
-            <select
-              value={form.whatsappMode ?? 'link'}
-              onChange={(e) => setForm({ ...form, whatsappMode: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
-            >
-              <option value="link">Free wa.me Link (Opens WhatsApp with pre-filled bill)</option>
-              <option value="meta">Meta WhatsApp Cloud API (Auto-send in background)</option>
-              <option value="webhook">Custom Webhook URL (AiSensy / Interakt / n8n)</option>
-            </select>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                WhatsApp Receipt Template Style
+              </label>
+              <select
+                value={form.whatsappTemplateStyle ?? 'detailed'}
+                onChange={(e) => setForm({ ...form, whatsappTemplateStyle: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
+              >
+                {WHATSAPP_TEMPLATE_STYLES.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                WhatsApp Sending Mode
+              </label>
+              <select
+                value={form.whatsappMode ?? 'link'}
+                onChange={(e) => setForm({ ...form, whatsappMode: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
+              >
+                <option value="link">Free wa.me Link (Opens WhatsApp with pre-filled bill)</option>
+                <option value="meta">Meta WhatsApp Cloud API (Auto-send in background)</option>
+                <option value="webhook">Custom Webhook URL (AiSensy / Interakt / n8n)</option>
+              </select>
+            </div>
           </div>
+
+          <details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <summary className="cursor-pointer text-xs font-bold text-teal-800">
+              Preview Selected WhatsApp Receipt Template
+            </summary>
+            <pre className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-3 font-sans text-[11px] leading-relaxed text-slate-800">
+              {formatWhatsAppBillText(
+                {
+                  billNumber: 'C1-1042',
+                  createdAt: Date.now(),
+                  customerName: 'Ramesh Garu',
+                  customerPhone: '9848012345',
+                  items: [
+                    {
+                      name: 'Sona Masoori Rice',
+                      nameTe: 'సోనా మసూరి బియ్యం',
+                      qty: 2,
+                      unit: 'kg',
+                      unitPrice: 58,
+                      lineTotal: 116
+                    },
+                    {
+                      name: 'Parle-G Gold 100g',
+                      nameTe: 'పార్లే-జి బిస్కెట్',
+                      qty: 3,
+                      unit: 'pkt',
+                      unitPrice: 10,
+                      lineTotal: 30
+                    }
+                  ],
+                  subtotal: 146,
+                  discount: 6,
+                  total: 140,
+                  totalSavings: 18,
+                  paymentMode: 'upi',
+                  cashPaid: 0,
+                  upiPaid: 140,
+                  udhaarAmount: 0
+                },
+                form
+              )}
+            </pre>
+          </details>
 
           {form.whatsappMode === 'meta' && (
             <div className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-3">
