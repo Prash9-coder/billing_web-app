@@ -10,6 +10,8 @@ import {
   computeCartTotals,
   computeLinePricing,
   formatWhatsAppBillText,
+  formatWhatsAppKhataPaymentReceipt,
+  formatWhatsAppKhataReminder,
   getExpiryStatus,
   parseProductsCsv,
   parseVoiceItemQuery,
@@ -459,4 +461,84 @@ test('MRP savings, bundle pack deals, expiry status, voice query parser, and Wha
     message: 'Bill ₹100'
   });
   assert.equal(missingCreds.status, 400);
+});
+
+test('Khata WhatsApp itemized bill, full statement reminder, and payment receipt', () => {
+  const settings = {
+    shopName: 'Kalyani Kirana & General Store',
+    upiId: 'kalyani@upi',
+    whatsappTemplateStyle: 'detailed'
+  };
+  const customer = {
+    id: 'cust-1',
+    name: 'Ramesh',
+    phone: '9876543210',
+    balance: 350
+  };
+  const bill = {
+    billNumber: 'KH-101',
+    createdAt: Date.UTC(2026, 11, 6, 10, 30, 0),
+    customerName: 'Ramesh',
+    customerPhone: '9876543210',
+    items: [
+      { name: 'Toor Dal', qty: 1.5, unit: 'kg', unitPrice: 150, lineTotal: 225 },
+      { name: 'Milk', qty: 2, unit: 'pcs', unitPrice: 30, lineTotal: 60 }
+    ],
+    subtotal: 285,
+    discount: 0,
+    total: 285,
+    totalSavings: 0,
+    paymentMode: 'udhaar',
+    cashPaid: 0,
+    upiPaid: 0,
+    udhaarAmount: 285,
+    note: 'Evening delivery'
+  };
+
+  const billText = formatWhatsAppBillText(bill, settings, {
+    previousBalance: 65,
+    newCustomerBalance: 350
+  });
+  assert.ok(billText.includes('Previous Khata: ₹65'));
+  assert.ok(billText.includes('Total Pending Khata Balance: *₹350*'));
+  assert.ok(billText.includes('Note: Evening delivery'));
+  assert.ok(billText.includes('Pay via UPI: kalyani@upi'));
+  assert.ok(!billText.includes('•'));
+  assert.ok(!/\p{Extended_Pictographic}/u.test(billText));
+
+  const bilingualText = formatWhatsAppBillText(
+    bill,
+    { ...settings, whatsappTemplateStyle: 'bilingual' },
+    { previousBalance: 65, newCustomerBalance: 350 }
+  );
+  assert.ok(bilingualText.includes('మొత్తం బాకీ / Total Pending Khata: *₹350*'));
+  assert.ok(!bilingualText.includes('•'));
+
+  const payments = [
+    {
+      id: 'kpay-1',
+      customerId: 'cust-1',
+      amount: 100,
+      mode: 'upi',
+      createdAt: Date.UTC(2026, 11, 6, 11, 0, 0)
+    }
+  ];
+  const statement = formatWhatsAppKhataReminder(customer, settings, [bill], payments);
+  assert.ok(statement.includes('*KHATA STATEMENT & REMINDER*'));
+  assert.ok(statement.includes('KH-101'));
+  assert.ok(statement.includes('Toor Dal: 1.5 kg x ₹150 = ₹225'));
+  assert.ok(statement.includes('Bill Total: *₹285*'));
+  assert.ok(statement.includes('(UPI) - Paid *₹100*'));
+  assert.ok(statement.includes('*TOTAL PENDING KHATA: ₹350*'));
+  assert.ok(statement.includes('Pay via UPI: kalyani@upi'));
+  assert.ok(!statement.includes('•'));
+  assert.ok(!/\p{Extended_Pictographic}/u.test(statement));
+
+  const payReceipt = formatWhatsAppKhataPaymentReceipt(customer, payments[0], 250, settings);
+  assert.ok(payReceipt.includes('*KHATA PAYMENT RECEIPT*'));
+  assert.ok(payReceipt.includes('Amount Paid: *₹100*'));
+  assert.ok(payReceipt.includes('Remaining Khata Balance: *₹250*'));
+  assert.ok(payReceipt.includes('UPI ID for remaining balance: kalyani@upi'));
+  assert.ok(!payReceipt.includes('•'));
+  assert.ok(!/\p{Extended_Pictographic}/u.test(payReceipt));
 });

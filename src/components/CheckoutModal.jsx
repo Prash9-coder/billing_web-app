@@ -220,7 +220,14 @@ export function CheckoutModal({
       if (finalPhone) {
         setWhatsappPhone(finalPhone);
       }
-      setCompletedBill(bill);
+      const khataMeta =
+        bill.udhaarAmount > 0 && cust
+          ? {
+              previousBalance: roundCurrency(cust.balance || 0),
+              newCustomerBalance: roundCurrency((cust.balance || 0) + bill.udhaarAmount)
+            }
+          : undefined;
+      setCompletedBill(khataMeta ? { ...bill, _khataMeta: khataMeta } : bill);
     } finally {
       setSaving(false);
     }
@@ -231,7 +238,7 @@ export function CheckoutModal({
     setWaSending(true);
     setWaStatus(null);
     try {
-      const text = formatWhatsAppBillText(completedBill, settings);
+      const text = formatWhatsAppBillText(completedBill, settings, completedBill._khataMeta);
       const res = await deliverWhatsAppMessage({
         phone: whatsappPhone,
         message: text,
@@ -332,7 +339,7 @@ export function CheckoutModal({
               </div>
               {showWaPreview && (
                 <pre className="mt-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-3 font-sans text-[11px] leading-relaxed text-slate-800">
-                  {formatWhatsAppBillText(completedBill, settings)}
+                  {formatWhatsAppBillText(completedBill, settings, completedBill._khataMeta)}
                 </pre>
               )}
               {waStatus && (

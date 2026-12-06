@@ -171,7 +171,7 @@ export const WHATSAPP_TEMPLATE_STYLES = [
   { id: 'compact', label: 'Short / Compact Receipt' }
 ];
 
-export function formatWhatsAppBillText(bill, settings) {
+export function formatWhatsAppBillText(bill, settings, extra = {}) {
   const style = settings?.whatsappTemplateStyle || 'detailed';
   const dateStr = new Date(bill.createdAt).toLocaleString('en-IN', {
     dateStyle: 'medium',
@@ -196,9 +196,13 @@ export function formatWhatsAppBillText(bill, settings) {
       '------------------------',
       ...(bill.discount > 0 ? [`Discount: -${formatRupees(bill.discount)}`] : []),
       `*TOTAL: ${formatRupees(bill.total)}* (${bill.paymentMode.toUpperCase()})`,
+      ...(bill.udhaarAmount > 0 && extra?.newCustomerBalance !== undefined
+        ? [`Total Pending Khata: *${formatRupees(extra.newCustomerBalance)}*`]
+        : []),
       ...((bill.totalSavings || 0) > 0
         ? [`*You Saved: ${formatRupees(bill.totalSavings)}*`]
         : []),
+      ...(bill.note ? [`Note: ${bill.note}`] : []),
       'Thank you! Visit again.'
     ];
     return lines.join('\n');
@@ -235,6 +239,13 @@ export function formatWhatsAppBillText(bill, settings) {
       ...(bill.udhaarAmount > 0
         ? [`అప్పు / Udhaar Added: *${formatRupees(bill.udhaarAmount)}*`]
         : []),
+      ...(bill.udhaarAmount > 0 && extra?.previousBalance !== undefined
+        ? [`పాత అప్పు / Previous Khata: ${formatRupees(extra.previousBalance)}`]
+        : []),
+      ...(bill.udhaarAmount > 0 && extra?.newCustomerBalance !== undefined
+        ? [`మొత్తం బాకీ / Total Pending Khata: *${formatRupees(extra.newCustomerBalance)}*`]
+        : []),
+      ...(bill.note ? [`Note: ${bill.note}`] : []),
       '------------------------',
       '*ధన్యవాదాలు! మళ్ళీ విచ్చేయండి.*',
       `_${shopName}_`
@@ -274,6 +285,16 @@ export function formatWhatsAppBillText(bill, settings) {
       ? [`(Cash ${formatRupees(bill.cashPaid)} + UPI ${formatRupees(bill.upiPaid)})`]
       : []),
     ...(bill.udhaarAmount > 0 ? [`Udhaar Added: *${formatRupees(bill.udhaarAmount)}*`] : []),
+    ...(bill.udhaarAmount > 0 && extra?.previousBalance !== undefined
+      ? [`Previous Khata: ${formatRupees(extra.previousBalance)}`]
+      : []),
+    ...(bill.udhaarAmount > 0 && extra?.newCustomerBalance !== undefined
+      ? [`Total Pending Khata Balance: *${formatRupees(extra.newCustomerBalance)}*`]
+      : []),
+    ...(bill.note ? [`Note: ${bill.note}`] : []),
+    ...(bill.udhaarAmount > 0 && settings?.upiId
+      ? [`Pay via UPI: ${settings.upiId}`]
+      : []),
     '------------------------',
     '_Thank you for shopping with us!_',
     `_Visit again - ${shopName}_`
@@ -281,14 +302,125 @@ export function formatWhatsAppBillText(bill, settings) {
   return lines.join('\n');
 }
 
-export function formatWhatsAppKhataReminder(customer, settings) {
-  return [
-    `Namaste ${customer.name},`,
-    `Friendly reminder from *${settings.shopName || 'Kirana Store'}*.`,
-    `Pending Udhaar balance: *${formatRupees(customer.balance)}*`,
-    ...(settings.upiId ? [`You can pay via UPI: ${settings.upiId}`] : []),
-    'Thank you!'
-  ].join('\n');
+function formatWaDateTime(ts) {
+  return new Date(ts || Date.now()).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
+export function formatWhatsAppKhataReminder(
+  customer,
+  settings = {},
+  customerBills = [],
+  customerPayments = []
+) {
+  const shopName = settings?.shopName || 'Kirana Store';
+  const udhaarBills = [...(customerBills || [])]
+    .filter((b) => (b.udhaarAmount || 0) > 0 || b.paymentMode === 'udhaar')
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const payments = [...(customerPayments || [])].sort(
+    (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+  );
+
+  const lines = [
+    `*${shopName}*`,
+    '*KHATA STATEMENT & REMINDER*',
+    `Customer: *${customer.name}*${customer.phone ? ` (${customer.phone})` : ''}`,
+    `Date: ${formatWaDateTime(Date.now())}`
+  ];
+
+  if (udhaarBills.length > 0) {
+    lines.push('------------------------');
+    lines.push('*KHATA BILLS & ITEMS TAKEN*');
+    const recentBills = udhaarBills.slice(0, 8);
+    recentBills.forEach((bill, bIdx) => {
+      const billAmt = bill.udhaarAmount > 0 ? bill.udhaarAmount : bill.total;
+      lines.push(
+        `${bIdx + 1}. *${formatWaDateTime(bill.createdAt)}* (${bill.billNumber || 'Khata'})`
+      );
+      (bill.items || []).forEach((item, iIdx) => {
+        lines.push(
+          `   ${iIdx + 1}) ${item.name}: ${item.qty} ${item.unit || 'pcs'} x ${formatRupees(item.unitPrice)} = ${formatRupees(item.lineTotal)}`
+        );
+      });
+      if (bill.note) {
+        lines.push(`   Note: ${bill.note}`);
+      }
+      if (bill.paymentMode === 'split') {
+        lines.push(
+          `   Bill Total: ${formatRupees(bill.total)} | Udhaar: *${formatRupees(billAmt)}*`
+        );
+      } else {
+        lines.push(`   Bill Total: *${formatRupees(bill.total || billAmt)}*`);
+      }
+    });
+    if (udhaarBills.length > 8) {
+      lines.push(`(+ ${udhaarBills.length - 8} older Khata bills)`);
+    }
+  }
+
+  if (payments.length > 0) {
+    lines.push('------------------------');
+    lines.push('*RECENT PAYMENTS RECEIVED*');
+    payments.slice(0, 5).forEach((p, idx) => {
+      lines.push(
+        `${idx + 1}. ${formatWaDateTime(p.createdAt)} (${(p.mode || 'cash').toUpperCase()}) - Paid *${formatRupees(p.amount)}*`
+      );
+    });
+  }
+
+  lines.push('------------------------');
+  if (udhaarBills.length > 0) {
+    const totalBilled = udhaarBills.reduce(
+      (sum, b) => sum + (b.udhaarAmount || b.total || 0),
+      0
+    );
+    lines.push(`Total Khata Bills: ${formatRupees(totalBilled)}`);
+  }
+  if (payments.length > 0) {
+    const totalPaid = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+    lines.push(`Total Payments Received: ${formatRupees(totalPaid)}`);
+  }
+  lines.push(`*TOTAL PENDING KHATA: ${formatRupees(customer.balance)}*`);
+  if (settings?.upiId) {
+    lines.push(`Pay via UPI: ${settings.upiId}`);
+  }
+  lines.push('------------------------');
+  lines.push('Thank you!');
+  lines.push(`_${shopName}_`);
+
+  return lines.join('\n');
+}
+
+export function formatWhatsAppKhataPaymentReceipt(
+  customer,
+  payment,
+  remainingBalance,
+  settings = {}
+) {
+  const shopName = settings?.shopName || 'Kirana Store';
+  const lines = [
+    `*${shopName}*`,
+    '*KHATA PAYMENT RECEIPT*',
+    `Customer: *${customer.name}*${customer.phone ? ` (${customer.phone})` : ''}`,
+    `Date: ${formatWaDateTime(payment.createdAt)}`,
+    '------------------------',
+    `Amount Paid: *${formatRupees(payment.amount)}*`,
+    `Payment Mode: *${(payment.mode || 'cash').toUpperCase()}*`,
+    ...(payment.note ? [`Note: ${payment.note}`] : []),
+    `Remaining Khata Balance: *${formatRupees(remainingBalance)}*`,
+    ...(remainingBalance > 0 && settings?.upiId
+      ? [`UPI ID for remaining balance: ${settings.upiId}`]
+      : []),
+    '------------------------',
+    'Thank you for your payment!',
+    `_${shopName}_`
+  ];
+  return lines.join('\n');
 }
 
 export function getRushPeriod(timestamp) {
