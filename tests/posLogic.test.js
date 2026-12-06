@@ -1,0 +1,354 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { WebSocket } from 'ws';
+import { createKiranaServer } from '../server/index.js';
+import {
+  buildUpiPaymentUri,
+  calculateChange,
+  computeCartTotals,
+  formatWhatsAppBillText,
+  parseProductsCsv,
+  productsToCsv
+} from '../src/utils/billing.js';
+
+test('billing math, UPI URI, WhatsApp text, and CSV round-trip', () => {
+  const totals = computeCartTotals(
+    [
+      {
+        lineId: 'l1',
+        productId: 'p1',
+        name: 'Sona Rice',
+        unitPrice: 58,
+        qty: 2.5,
+        unit: 'kg',
+        lineTotal: 145
+      },
+      {
+        lineId: 'l2',
+        productId: 'p2',
+        name: 'Parle-G',
+        unitPrice: 10,
+        qty: 3,
+        unit: 'pkt',
+        lineTotal: 30
+      }
+    ],
+    5
+  );
+  assert.equal(totals.subtotal, 175);
+  assert.equal(totals.discount, 5);
+  assert.equal(totals.total, 170);
+  assert.equal(calculateChange(170, 200), 30);
+  assert.equal(calculateChange(170, 100), 0);
+
+  const upi = buildUpiPaymentUri({
+    upiId: 'kirana@ybl',
+    payeeName: 'Kalyani Kirana & General Store',
+    amount: 170,
+    billNumber: 'KB-101'
+  });
+  assert.ok(upi.startsWith('upi://pay?'));
+  assert.ok(upi.includes('pa=kirana%40ybl'));
+  assert.ok(upi.includes('am=170.00'));
+  assert.ok(upi.includes('cu=INR'));
+
+  const sampleProduct = {
+    id: 'prod-1',
+    name: 'Toor Dal',
+    nameTe: 'కంది పప్పు',
+    barcode: '8901234567890',
+    category: 'Grains & Pulses',
+    price: 155,
+    costPrice: 138,
+    unit: 'kg',
+    stock: 25,
+    lowStockThreshold: 5,
+    isLoose: true,
+    aliases: 'pappu,dal',
+    updatedAt: 1000
+  };
+  const csv = productsToCsv([sampleProduct]);
+  const parsed = parseProductsCsv(csv);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].name, 'Toor Dal');
+  assert.equal(parsed[0].price, 155);
+  assert.equal(parsed[0].unit, 'kg');
+  assert.equal(parsed[0].isLoose, true);
+
+  const settings = {
+    id: 'default',
+    shopName: 'Kalyani Kirana & General Store',
+    ownerPhone: '9999999999',
+    shopAddress: 'Main Road',
+    upiId: 'kirana@ybl',
+    upiPayeeName: 'Kalyani Kirana & General Store',
+    language: 'en',
+    deviceId: 'd1',
+    deviceName: 'Counter 1',
+    syncMode: 'builtin',
+    shopCode: 'KR-101',
+    serverUrl: '',
+    beepEnabled: true,
+    lastSyncedAt: 0
+  };
+  const bill = {
+    id: 'b1',
+    billNumber: 'C1-1001',
+    deviceId: 'd1',
+    deviceName: 'Counter 1',
+    items: [
+      {
+        lineId: 'l1',
+        productId: 'prod-1',
+        name: 'Toor Dal',
+        unitPrice: 155,
+        qty: 1,
+        unit: 'kg',
+        lineTotal: 155
+      }
+    ],
+    subtotal: 155,
+    discount: 0,
+    total: 155,
+    paymentMode: 'upi',
+    cashPaid: 0,
+    upiPaid: 155,
+    udhaarAmount: 0,
+    changeReturned: 0,
+    status: 'completed',
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  };
+  const waText = formatWhatsAppBillText(bill, settings);
+  assert.ok(waText.includes('Kalyani Kirana & General Store'));
+  assert.ok(waText.includes('Toor Dal'));
+  assert.ok(waText.includes('₹155'));
+});
+
+test('2-device live sync, atomic stock deduction, void restore, and khata balance', async () => {
+  const srv = createKiranaServer({ dbPath: ':memory:', serveStatic: false });
+  await new Promise((resolve) => srv.httpServer.listen(0, '127.0.0.1', () => resolve()));
+
+  try {
+    const addr = srv.httpServer.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+    const ws2 = new WebSocket(wsUrl);
+    const receivedUpdates = [];
+
+    await new Promise((resolve, reject) => {
+      ws2.once('open', () => {
+        ws2.send(JSON.stringify({ type: 'subscribe', shopCode: 'KR-9090', deviceId: 'dev-2' }));
+      });
+      ws2.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString());
+        if (msg.type === 'subscribed') resolve();
+        if (msg.type === 'sync_update') receivedUpdates.push(msg);
+      });
+      ws2.once('error', reject);
+    });
+
+    const prod = {
+      id: 'prod-oil',
+      name: 'Sunflower Oil 1L',
+      category: 'Cooking Oil',
+      price: 145,
+      unit: 'pkt',
+      stock: 20,
+      lowStockThreshold: 5,
+      isLoose: false,
+      updatedAt: 1000
+    };
+    const cust = {
+      id: 'cust-ramesh',
+      name: 'Ramesh',
+      phone: '9876543210',
+      balance: 0,
+      updatedAt: 1000
+    };
+
+    const push1 = await fetch(`${baseUrl}/api/sync/KR-9090/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: 'dev-1',
+        mutations: [
+          { id: 'm1', entityType: 'product', entityId: prod.id, payload: prod, createdAt: 1000 },
+          { id: 'm2', entityType: 'customer', entityId: cust.id, payload: cust, createdAt: 1000 }
+        ]
+      })
+    });
+    assert.equal(push1.status, 200);
+
+    const bill1 = {
+      id: 'bill-d1',
+      billNumber: 'D1-01',
+      deviceId: 'dev-1',
+      deviceName: 'Counter 1',
+      items: [
+        {
+          lineId: 'li1',
+          productId: 'prod-oil',
+          name: 'Sunflower Oil 1L',
+          unitPrice: 145,
+          qty: 2,
+          unit: 'pkt',
+          lineTotal: 290
+        }
+      ],
+      subtotal: 290,
+      discount: 0,
+      total: 290,
+      paymentMode: 'udhaar',
+      cashPaid: 0,
+      upiPaid: 0,
+      udhaarAmount: 290,
+      changeReturned: 0,
+      customerId: 'cust-ramesh',
+      customerName: 'Ramesh',
+      status: 'completed',
+      createdAt: 2000,
+      updatedAt: 2000
+    };
+    const bill2 = {
+      id: 'bill-d2',
+      billNumber: 'D2-01',
+      deviceId: 'dev-2',
+      deviceName: 'Counter 2',
+      items: [
+        {
+          lineId: 'li2',
+          productId: 'prod-oil',
+          name: 'Sunflower Oil 1L',
+          unitPrice: 145,
+          qty: 3,
+          unit: 'pkt',
+          lineTotal: 435
+        }
+      ],
+      subtotal: 435,
+      discount: 0,
+      total: 435,
+      paymentMode: 'cash',
+      cashPaid: 435,
+      upiPaid: 0,
+      udhaarAmount: 0,
+      changeReturned: 0,
+      status: 'completed',
+      createdAt: 2100,
+      updatedAt: 2100
+    };
+
+    await fetch(`${baseUrl}/api/sync/KR-9090/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: 'dev-1',
+        mutations: [{ id: 'm3', entityType: 'bill', entityId: bill1.id, payload: bill1, createdAt: 2000 }]
+      })
+    });
+    await fetch(`${baseUrl}/api/sync/KR-9090/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: 'dev-1',
+        mutations: [{ id: 'm3', entityType: 'bill', entityId: bill1.id, payload: bill1, createdAt: 2000 }]
+      })
+    });
+    await fetch(`${baseUrl}/api/sync/KR-9090/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: 'dev-2',
+        mutations: [{ id: 'm4', entityType: 'bill', entityId: bill2.id, payload: bill2, createdAt: 2100 }]
+      })
+    });
+
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(receivedUpdates.some((u) => u.changed?.bills?.some((b) => b.id === 'bill-d1')));
+
+    const snapRes1 = await fetch(`${baseUrl}/api/sync/KR-9090?since=0`);
+    const snap1 = await snapRes1.json();
+    assert.equal(snap1.products.find((p) => p.id === 'prod-oil')?.stock, 15);
+    assert.equal(snap1.customers.find((c) => c.id === 'cust-ramesh')?.balance, 290);
+
+    const pay = {
+      id: 'kpay-1',
+      customerId: 'cust-ramesh',
+      amount: 100,
+      mode: 'upi',
+      deviceId: 'dev-2',
+      createdAt: 3000
+    };
+    await fetch(`${baseUrl}/api/sync/KR-9090/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: 'dev-2',
+        mutations: [
+          { id: 'm5', entityType: 'khata_payment', entityId: pay.id, payload: pay, createdAt: 3000 },
+          {
+            id: 'm6',
+            entityType: 'bill',
+            entityId: bill2.id,
+            payload: { ...bill2, status: 'voided', updatedAt: 3100 },
+            createdAt: 3100
+          }
+        ]
+      })
+    });
+
+    const snapRes2 = await fetch(`${baseUrl}/api/sync/KR-9090?since=0`);
+    const snap2 = await snapRes2.json();
+    assert.equal(snap2.products.find((p) => p.id === 'prod-oil')?.stock, 18);
+    assert.equal(snap2.customers.find((c) => c.id === 'cust-ramesh')?.balance, 190);
+
+    const pending = {
+      id: 'pend-1',
+      billNumber: 'D1-99',
+      deviceId: 'dev-1',
+      deviceName: 'Counter 1',
+      items: [
+        {
+          lineId: 'li3',
+          productId: 'prod-oil',
+          name: 'Sunflower Oil 1L',
+          unitPrice: 145,
+          qty: 1,
+          unit: 'pkt',
+          lineTotal: 145
+        }
+      ],
+      subtotal: 145,
+      discount: 0,
+      total: 145,
+      paymentMode: 'upi',
+      cashPaid: 0,
+      upiAmount: 145,
+      upiIdSnapshot: 'kalyani@ybl',
+      status: 'waiting',
+      createdAt: 3200,
+      updatedAt: 3200
+    };
+
+    await fetch(`${baseUrl}/api/sync/KR-9090/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: 'dev-1',
+        mutations: [{ id: 'm7', entityType: 'pending_payment', entityId: pending.id, payload: pending, createdAt: 3200 }]
+      })
+    });
+
+    const snapRes3 = await fetch(`${baseUrl}/api/sync/KR-9090?since=0`);
+    const snap3 = await snapRes3.json();
+    assert.equal(snap3.pendingPayments.find((p) => p.id === 'pend-1')?.status, 'waiting');
+    assert.equal(snap3.products.find((p) => p.id === 'prod-oil')?.stock, 18);
+
+    ws2.close();
+  } finally {
+    await srv.close();
+  }
+});

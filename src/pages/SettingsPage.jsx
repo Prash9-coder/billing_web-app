@@ -1,0 +1,336 @@
+import { useRef, useState } from 'react';
+import {
+  Check,
+  Database,
+  Download,
+  RefreshCw,
+  Save,
+  Store,
+  Upload,
+  Volume2,
+  Wifi
+} from 'lucide-react';
+import {
+  exportFullBackupJson,
+  restoreFullBackupJson,
+  saveSettingsLocal
+} from '../db/localDb.js';
+import { syncEngine } from '../sync/syncEngine.js';
+import { generateShopCode } from '../utils/billing.js';
+
+export function SettingsPage({ settings, syncStatus, t }) {
+  const [form, setForm] = useState(settings);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [backupNotice, setBackupNotice] = useState(null);
+  const restoreInputRef = useRef(null);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    const cleaned = {
+      ...form,
+      shopCode: form.shopCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') || 'KIRANA-101',
+      upiPayeeName: form.upiPayeeName.trim() || form.shopName
+    };
+    await saveSettingsLocal(cleaned, true);
+    setForm(cleaned);
+    await syncEngine.reconnect();
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2200);
+  };
+
+  const handleDownloadBackup = async () => {
+    const json = await exportFullBackupJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kiranabill-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRestoreBackup = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      await restoreFullBackupJson(text);
+      setBackupNotice('Backup restored cleanly!');
+    } catch {
+      setBackupNotice('Invalid backup JSON file.');
+    }
+    e.target.value = '';
+  };
+
+  return (
+    <div className="space-y-4 pb-20 lg:pb-6">
+      <form onSubmit={handleSave} className="space-y-4">
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Store className="h-5 w-5 text-teal-700" />
+              <h2 className="text-lg font-extrabold text-slate-900">{t.shopDetails}</h2>
+            </div>
+            {savedNotice && (
+              <span className="flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                <Check className="h-3.5 w-3.5" /> Saved!
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Shop Name (English)
+              </label>
+              <input
+                type="text"
+                value={form.shopName}
+                onChange={(e) => setForm({ ...form, shopName: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Shop Name (తెలుగు)
+              </label>
+              <input
+                type="text"
+                value={form.shopNameTe ?? ''}
+                onChange={(e) => setForm({ ...form, shopNameTe: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Shop UPI ID (for Live Exact-Amount QR)
+              </label>
+              <input
+                type="text"
+                value={form.upiId}
+                onChange={(e) => setForm({ ...form, upiId: e.target.value })}
+                placeholder="e.g. 9848012345@ybl or shop@okaxis"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Owner Phone / Address
+              </label>
+              <input
+                type="text"
+                value={form.shopAddress}
+                onChange={(e) => setForm({ ...form, shopAddress: e.target.value })}
+                placeholder="Street, Area, Phone"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                {t.languageLabel}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: 'en', label: 'English' },
+                  { id: 'te', label: 'తెలుగు (Telugu)' }
+                ].map((lang) => (
+                  <button
+                    key={lang.id}
+                    type="button"
+                    onClick={() => setForm({ ...form, language: lang.id })}
+                    className={`rounded-xl border py-2 text-xs font-bold ${
+                      form.language === lang.id
+                        ? 'border-teal-600 bg-teal-50 text-teal-800'
+                        : 'border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {lang.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+              <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                <Volume2 className="h-4 w-4 text-teal-700" />
+                Scanner Beep & Checkout Sound
+              </span>
+              <input
+                type="checkbox"
+                checked={form.beepEnabled}
+                onChange={(e) => setForm({ ...form, beepEnabled: e.target.checked })}
+                className="h-4 w-4 accent-teal-700"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Wifi className="h-5 w-5 text-teal-700" />
+              <h2 className="text-lg font-extrabold text-slate-900">{t.twoDeviceSync}</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => void syncEngine.syncNow(true)}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {t.syncNow} ({syncStatus.pendingCount} queued)
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                This Device Name
+              </label>
+              <input
+                type="text"
+                value={form.deviceName}
+                onChange={(e) => setForm({ ...form, deviceName: e.target.value })}
+                placeholder="Counter 1 or Owner Phone"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Shared Shop Code (Use same on both devices)
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={form.shopCode}
+                  onChange={(e) => setForm({ ...form, shopCode: e.target.value.toUpperCase() })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm font-bold uppercase"
+                />
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, shopCode: generateShopCode() })}
+                  className="shrink-0 rounded-xl border border-slate-300 px-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  New
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">Sync Backend</label>
+              <select
+                value={form.syncMode}
+                onChange={(e) => setForm({ ...form, syncMode: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
+              >
+                <option value="builtin">Built-in Live Server (Default)</option>
+                <option value="supabase">Supabase Cloud (Static hosting)</option>
+                <option value="offline">Offline Device Only</option>
+              </select>
+            </div>
+          </div>
+
+          {form.syncMode === 'builtin' && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Custom Server URL (Leave blank if hosted together on same website)
+              </label>
+              <input
+                type="url"
+                value={form.serverUrl}
+                onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
+                placeholder="https://your-kiranabill-server.onrender.com (optional)"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          )}
+
+          {form.syncMode === 'supabase' && (
+            <div className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Supabase Project URL
+                </label>
+                <input
+                  type="url"
+                  value={form.supabaseUrl ?? ''}
+                  onChange={(e) => setForm({ ...form, supabaseUrl: e.target.value })}
+                  placeholder="https://xxxx.supabase.co"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Supabase Anon Key
+                </label>
+                <input
+                  type="password"
+                  value={form.supabaseAnonKey ?? ''}
+                  onChange={(e) => setForm({ ...form, supabaseAnonKey: e.target.value })}
+                  placeholder="eyJhbGci..."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-teal-800"
+            >
+              <Save className="h-4 w-4" />
+              {t.saveSettings}
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Database className="h-5 w-5 text-slate-700" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Data Backup & Restore (JSON)</h3>
+              <p className="text-xs text-slate-500">
+                Save a full copy of items, bills, and Khata on your phone/computer anytime
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadBackup}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4" />
+              Download Backup
+            </button>
+            <button
+              type="button"
+              onClick={() => restoreInputRef.current?.click()}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <Upload className="h-4 w-4" />
+              Restore Backup
+            </button>
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleRestoreBackup}
+              className="hidden"
+            />
+          </div>
+        </div>
+        {backupNotice && <p className="mt-2 text-xs font-bold text-teal-700">{backupNotice}</p>}
+      </div>
+    </div>
+  );
+}
