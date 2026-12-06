@@ -185,41 +185,42 @@ export function formatWhatsAppBillText(bill, settings) {
 
   if (style === 'compact') {
     const lines = [
-      `🏪 *${shopName}*`,
-      `Bill *#${bill.billNumber}* • ${dateStr}`,
+      `*${shopName}*`,
+      `Bill *#${bill.billNumber}* | ${dateStr}`,
       ...(customerLine ? [`Customer: *${customerLine}*`] : []),
-      '--------------------',
+      '------------------------',
       ...bill.items.map(
-        (item) => `• ${item.name} (${item.qty} ${item.unit}) = *${formatRupees(item.lineTotal)}*`
+        (item, idx) =>
+          `${idx + 1}. ${item.name} (${item.qty} ${item.unit}) = *${formatRupees(item.lineTotal)}*`
       ),
-      '--------------------',
+      '------------------------',
       ...(bill.discount > 0 ? [`Discount: -${formatRupees(bill.discount)}`] : []),
       `*TOTAL: ${formatRupees(bill.total)}* (${bill.paymentMode.toUpperCase()})`,
       ...((bill.totalSavings || 0) > 0
-        ? [`🎉 Saved: *${formatRupees(bill.totalSavings)}*`]
+        ? [`*You Saved: ${formatRupees(bill.totalSavings)}*`]
         : []),
-      '🙏 Thank you! Visit again.'
+      'Thank you! Visit again.'
     ];
     return lines.join('\n');
   }
 
   if (style === 'bilingual') {
     const lines = [
-      `🏪 *${shopName}*`,
+      `*${shopName}*`,
       `*${shopNameTe}*`,
-      ...(settings?.shopAddress ? [`📍 ${settings.shopAddress}`] : []),
-      ...(settings?.ownerPhone ? [`📞 ${settings.ownerPhone}`] : []),
-      '━━━━━━━━━━━━━━━━━━',
-      `🧾 *బిల్లు / E-BILL: #${bill.billNumber}*`,
-      `🕒 ${dateStr}`,
-      ...(customerLine ? [`👤 కస్టమర్ / Customer: *${customerLine}*`] : []),
-      '━━━━━━━━━━━━━━━━━━',
-      '🛒 *సరుకుల వివరాలు / ITEMS*',
+      ...(settings?.shopAddress ? [`Address: ${settings.shopAddress}`] : []),
+      ...(settings?.ownerPhone ? [`Phone: ${settings.ownerPhone}`] : []),
+      '------------------------',
+      `*బిల్లు / E-BILL: #${bill.billNumber}*`,
+      `Date: ${dateStr}`,
+      ...(customerLine ? [`కస్టమర్ / Customer: *${customerLine}*`] : []),
+      '------------------------',
+      '*సరుకుల వివరాలు / ITEMS*',
       ...bill.items.map(
         (item, idx) =>
-          `${idx + 1}. ${item.nameTe ? `${item.nameTe} (${item.name})` : item.name}\n   ${item.qty} ${item.unit} × ${formatRupees(item.unitPrice)}  ➜  *${formatRupees(item.lineTotal)}*`
+          `${idx + 1}. ${item.nameTe ? `${item.nameTe} (${item.name})` : item.name}\n   ${item.qty} ${item.unit} x ${formatRupees(item.unitPrice)} = *${formatRupees(item.lineTotal)}*`
       ),
-      '━━━━━━━━━━━━━━━━━━',
+      '------------------------',
       ...(bill.discount > 0
         ? [
             `Subtotal: ${formatRupees(bill.subtotal)}`,
@@ -227,55 +228,55 @@ export function formatWhatsAppBillText(bill, settings) {
           ]
         : []),
       ...((bill.totalSavings || 0) > 0
-        ? [`✨ *మీ ఆదా / You Saved: ${formatRupees(bill.totalSavings)}* ✨`]
+        ? [`*మీ ఆదా / You Saved: ${formatRupees(bill.totalSavings)}*`]
         : []),
-      `💰 *మొత్తం / GRAND TOTAL: ${formatRupees(bill.total)}*`,
-      `💳 చెల్లింపు / Paid via: *${bill.paymentMode.toUpperCase()}*`,
+      `*మొత్తం / GRAND TOTAL: ${formatRupees(bill.total)}*`,
+      `చెల్లింపు / Paid via: *${bill.paymentMode.toUpperCase()}*`,
       ...(bill.udhaarAmount > 0
-        ? [`📒 అప్పు / Udhaar Added: *${formatRupees(bill.udhaarAmount)}*`]
+        ? [`అప్పు / Udhaar Added: *${formatRupees(bill.udhaarAmount)}*`]
         : []),
-      '━━━━━━━━━━━━━━━━━━',
-      '🙏 *ధన్యవాదాలు! మళ్ళీ విచ్చేయండి.*',
+      '------------------------',
+      '*ధన్యవాదాలు! మళ్ళీ విచ్చేయండి.*',
       `_${shopName}_`
     ];
     return lines.join('\n');
   }
 
-  // Default: Detailed E-Receipt
+  // Default: Detailed E-Receipt (pure clean characters — zero broken emojis or dots)
   const lines = [
-    `🏪 *${shopName.toUpperCase()}*`,
-    ...(settings?.shopAddress ? [`📍 ${settings.shopAddress}`] : []),
-    ...(settings?.ownerPhone ? [`📞 ${settings.ownerPhone}`] : []),
-    '━━━━━━━━━━━━━━━━━━',
-    '🧾 *DIGITAL BILL RECEIPT*',
-    `• Bill No: *#${bill.billNumber}*`,
-    `• Date: ${dateStr}`,
-    ...(customerLine ? [`• Customer: *${customerLine}*`] : []),
-    '━━━━━━━━━━━━━━━━━━',
-    '🛒 *ITEMS PURCHASED*',
+    `*${shopName.toUpperCase()}*`,
+    ...(settings?.shopAddress ? [`Address: ${settings.shopAddress}`] : []),
+    ...(settings?.ownerPhone ? [`Phone: ${settings.ownerPhone}`] : []),
+    '------------------------',
+    '*DIGITAL BILL RECEIPT*',
+    `Bill No: *#${bill.billNumber}*`,
+    `Date: ${dateStr}`,
+    ...(customerLine ? [`Customer: *${customerLine}*`] : []),
+    '------------------------',
+    '*ITEMS PURCHASED*',
     ...bill.items.map(
       (item, idx) =>
-        `${idx + 1}. ${item.name}\n   ${item.qty} ${item.unit} × ${formatRupees(item.unitPrice)}  ➜  *${formatRupees(item.lineTotal)}*`
+        `${idx + 1}. ${item.name}\n   ${item.qty} ${item.unit} x ${formatRupees(item.unitPrice)} = *${formatRupees(item.lineTotal)}*`
     ),
-    '━━━━━━━━━━━━━━━━━━',
+    '------------------------',
     ...(bill.discount > 0
       ? [
           `Subtotal: ${formatRupees(bill.subtotal)}`,
-          `Extra Discount: -${formatRupees(bill.discount)}`
+          `Discount: -${formatRupees(bill.discount)}`
         ]
       : []),
     ...((bill.totalSavings || 0) > 0
-      ? [`✨ *YOU SAVED: ${formatRupees(bill.totalSavings)}* ✨`]
+      ? [`*YOU SAVED: ${formatRupees(bill.totalSavings)}*`]
       : []),
-    `💰 *GRAND TOTAL: ${formatRupees(bill.total)}*`,
-    `💳 Payment: *${bill.paymentMode.toUpperCase()}*`,
+    `*GRAND TOTAL: ${formatRupees(bill.total)}*`,
+    `Payment: *${bill.paymentMode.toUpperCase()}*`,
     ...(bill.paymentMode === 'split'
-      ? [`   (Cash ${formatRupees(bill.cashPaid)} + UPI ${formatRupees(bill.upiPaid)})`]
+      ? [`(Cash ${formatRupees(bill.cashPaid)} + UPI ${formatRupees(bill.upiPaid)})`]
       : []),
-    ...(bill.udhaarAmount > 0 ? [`📒 Udhaar Added: *${formatRupees(bill.udhaarAmount)}*`] : []),
-    '━━━━━━━━━━━━━━━━━━',
-    '🙏 _Thank you for shopping with us!_',
-    `_Visit again — ${shopName}_`
+    ...(bill.udhaarAmount > 0 ? [`Udhaar Added: *${formatRupees(bill.udhaarAmount)}*`] : []),
+    '------------------------',
+    '_Thank you for shopping with us!_',
+    `_Visit again - ${shopName}_`
   ];
   return lines.join('\n');
 }

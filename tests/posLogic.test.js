@@ -133,13 +133,16 @@ test('billing math, UPI URI, WhatsApp text, and CSV round-trip', () => {
   assert.ok(waDetailed.includes('YOU SAVED: ₹12'));
   assert.ok(waDetailed.includes('Toor Dal'));
   assert.ok(waDetailed.includes('₹155'));
+  assert.ok(!waDetailed.includes('•'));
 
   const waBilingual = formatWhatsAppBillText(bill, { ...settings, whatsappTemplateStyle: 'bilingual' });
   assert.ok(waBilingual.includes('కస్టమర్'));
   assert.ok(waBilingual.includes('Ramesh Garu'));
+  assert.ok(!waBilingual.includes('•'));
 
   const waCompact = formatWhatsAppBillText(bill, { ...settings, whatsappTemplateStyle: 'compact' });
   assert.ok(waCompact.includes('TOTAL: ₹155'));
+  assert.ok(!waCompact.includes('•'));
 });
 
 test('2-device live sync, atomic stock deduction, void restore, and khata balance', async () => {
