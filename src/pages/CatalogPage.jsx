@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
   Camera,
+  Clock,
   Download,
   Edit3,
   Package,
@@ -22,9 +23,15 @@ import {
   saveProductLocal
 } from '../db/localDb.js';
 import { syncEngine } from '../sync/syncEngine.js';
-import { formatRupees, parseProductsCsv, productsToCsv, roundStock } from '../utils/billing.js';
+import {
+  formatRupees,
+  getExpiryStatus,
+  parseProductsCsv,
+  productsToCsv,
+  roundStock
+} from '../utils/billing.js';
 
-export function CatalogPage({ settings, t }) {
+export function CatalogPage({ settings, t, ownerUnlocked = true }) {
   const products = useLiveQuery(() => db.products.toArray(), [], []);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -45,11 +52,24 @@ export function CatalogPage({ settings, t }) {
     [activeProducts]
   );
 
+  const expiringCount = useMemo(
+    () =>
+      activeProducts.filter((p) => {
+        const exp = getExpiryStatus(p.expiryDate);
+        return exp && (exp.status === 'expired' || exp.status === 'soon');
+      }).length,
+    [activeProducts]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activeProducts.filter((p) => {
       if (filter === 'low' && p.stock > p.lowStockThreshold) return false;
       if (filter === 'loose' && !p.isLoose) return false;
+      if (filter === 'expiring') {
+        const exp = getExpiryStatus(p.expiryDate);
+        if (!exp || exp.status === 'ok') return false;
+      }
       if (!q) return true;
       const hay = `${p.name} ${p.nameTe ?? ''} ${p.aliases ?? ''} ${p.barcode ?? ''} ${p.category}`.toLowerCase();
       return hay.includes(q);
@@ -166,10 +186,11 @@ export function CatalogPage({ settings, t }) {
             className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none"
           />
         </div>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {[
             { id: 'all', label: `${t.allItems} (${activeProducts.length})` },
             { id: 'low', label: `${t.lowStock} (${lowStockCount})` },
+            { id: 'expiring', label: `${t.expiringSoon} (${expiringCount})` },
             { id: 'loose', label: 'Loose / Quick' }
           ].map((tab) => (
             <button
@@ -191,13 +212,14 @@ export function CatalogPage({ settings, t }) {
       <div className="space-y-2">
         {filtered.map((p) => {
           const isLow = p.stock <= p.lowStockThreshold;
+          const exp = getExpiryStatus(p.expiryDate);
           return (
             <div
               key={p.id}
               className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
             >
               <div className="min-w-[200px] flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Package className="h-4 w-4 shrink-0 text-teal-700" />
                   <span className="font-bold text-slate-900">
                     {settings.language === 'te' && p.nameTe ? p.nameTe : p.name}
@@ -207,16 +229,35 @@ export function CatalogPage({ settings, t }) {
                       QUICK
                     </span>
                   )}
+                  {p.packQty > 1 && p.packPrice > 0 && (
+                    <span className="rounded-md bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                      {p.packQty} = {formatRupees(p.packPrice)}
+                    </span>
+                  )}
                   {isLow && (
                     <span className="flex items-center gap-0.5 rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
                       <AlertTriangle className="h-3 w-3" />
                       {p.stock <= 0 ? t.outOfStock : t.lowStock}
                     </span>
                   )}
+                  {exp && exp.status !== 'ok' && (
+                    <span
+                      className={`flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                        exp.status === 'expired'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-amber-200 text-amber-950'
+                      }`}
+                    >
+                      <Clock className="h-3 w-3" />
+                      {exp.status === 'expired' ? 'Expired' : `Exp ${exp.daysLeft}d`}
+                    </span>
+                  )}
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {p.category} • {formatRupees(p.price)}/{p.unit}
+                  {p.mrp && p.mrp > p.price ? ` (MRP ${formatRupees(p.mrp)})` : ''}
                   {p.barcode ? ` • Barcode: ${p.barcode}` : ''}
+                  {p.expiryDate ? ` • Exp: ${p.expiryDate}` : ''}
                 </p>
               </div>
 
@@ -287,6 +328,7 @@ export function CatalogPage({ settings, t }) {
         open={modalOpen}
         initialProduct={editingProduct}
         initialBarcode={initialBarcode}
+        ownerUnlocked={ownerUnlocked}
         onClose={() => {
           setModalOpen(false);
           setEditingProduct(null);

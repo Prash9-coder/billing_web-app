@@ -24,6 +24,18 @@ class KiranaDatabase extends Dexie {
       settings: 'id',
       outbox: 'id, entityType, createdAt'
     });
+    this.version(3).stores({
+      products: 'id, barcode, name, category, isLoose, expiryDate, updatedAt',
+      bills: 'id, billNumber, createdAt, status, customerId',
+      heldBills: 'id, createdAt',
+      pendingPayments: 'id, status, createdAt, updatedAt',
+      customers: 'id, name, phone, updatedAt',
+      khataPayments: 'id, customerId, createdAt',
+      expenses: 'id, category, paymentMode, createdAt, updatedAt',
+      gallaClosings: 'id, dateKey, createdAt',
+      settings: 'id',
+      outbox: 'id, entityType, createdAt'
+    });
   }
 }
 
@@ -61,11 +73,37 @@ export async function ensureShopSettings() {
       shopCode: urlShop || generateShopCode(),
       serverUrl: urlServer || '',
       beepEnabled: true,
+      voiceConfirmEnabled: true,
+      ownerPin: '',
+      staffMode: false,
+      openingCash: 0,
+      whatsappMode: 'link',
+      whatsappPhoneNumberId: '',
+      whatsappToken: '',
+      whatsappTemplateName: '',
+      whatsappWebhookUrl: '',
       lastSyncedAt: 0
     };
     await db.settings.put(existing);
   } else {
     let changed = false;
+    const defaults = {
+      voiceConfirmEnabled: true,
+      ownerPin: '',
+      staffMode: false,
+      openingCash: 0,
+      whatsappMode: 'link',
+      whatsappPhoneNumberId: '',
+      whatsappToken: '',
+      whatsappTemplateName: '',
+      whatsappWebhookUrl: ''
+    };
+    for (const [k, v] of Object.entries(defaults)) {
+      if (existing[k] === undefined) {
+        existing = { ...existing, [k]: v };
+        changed = true;
+      }
+    }
     if (existing.shopName === 'Sri Lakshmi Kirana Store') {
       existing = {
         ...existing,
@@ -320,22 +358,57 @@ export async function cancelPendingPaymentLocal(pending) {
   });
 }
 
+export async function saveExpenseLocal(expense) {
+  const normalized = {
+    ...expense,
+    amount: roundCurrency(expense.amount),
+    updatedAt: Date.now()
+  };
+  await db.transaction('rw', db.expenses, db.outbox, async () => {
+    await db.expenses.put(normalized);
+    await db.outbox.put(makeMutation('expense', normalized.id, normalized));
+  });
+}
+
+export async function deleteExpenseLocal(expenseId) {
+  const existing = await db.expenses.get(expenseId);
+  if (!existing) return;
+  const tombstoned = {
+    ...existing,
+    deleted: true,
+    updatedAt: Date.now()
+  };
+  await db.transaction('rw', db.expenses, db.outbox, async () => {
+    await db.expenses.put(tombstoned);
+    await db.outbox.put(makeMutation('expense', tombstoned.id, tombstoned));
+  });
+}
+
+export async function saveGallaClosingLocal(closing) {
+  await db.gallaClosings.put(closing);
+}
+
 export async function exportFullBackupJson() {
-  const [products, bills, customers, khataPayments, settings] = await Promise.all([
-    db.products.toArray(),
-    db.bills.toArray(),
-    db.customers.toArray(),
-    db.khataPayments.toArray(),
-    db.settings.get('default')
-  ]);
+  const [products, bills, customers, khataPayments, expenses, gallaClosings, settings] =
+    await Promise.all([
+      db.products.toArray(),
+      db.bills.toArray(),
+      db.customers.toArray(),
+      db.khataPayments.toArray(),
+      db.expenses.toArray(),
+      db.gallaClosings.toArray(),
+      db.settings.get('default')
+    ]);
   return JSON.stringify(
     {
-      version: 1,
+      version: 2,
       exportedAt: Date.now(),
       products,
       bills,
       customers,
       khataPayments,
+      expenses,
+      gallaClosings,
       settings
     },
     null,
@@ -345,18 +418,16 @@ export async function exportFullBackupJson() {
 
 export async function restoreFullBackupJson(jsonText) {
   const parsed = JSON.parse(jsonText);
-  await db.transaction('rw', db.products, db.bills, db.customers, db.khataPayments, async () => {
-    if (Array.isArray(parsed.products)) {
-      await db.products.bulkPut(parsed.products);
+  await db.transaction(
+    'rw',
+    [db.products, db.bills, db.customers, db.khataPayments, db.expenses, db.gallaClosings],
+    async () => {
+      if (Array.isArray(parsed.products)) await db.products.bulkPut(parsed.products);
+      if (Array.isArray(parsed.bills)) await db.bills.bulkPut(parsed.bills);
+      if (Array.isArray(parsed.customers)) await db.customers.bulkPut(parsed.customers);
+      if (Array.isArray(parsed.khataPayments)) await db.khataPayments.bulkPut(parsed.khataPayments);
+      if (Array.isArray(parsed.expenses)) await db.expenses.bulkPut(parsed.expenses);
+      if (Array.isArray(parsed.gallaClosings)) await db.gallaClosings.bulkPut(parsed.gallaClosings);
     }
-    if (Array.isArray(parsed.bills)) {
-      await db.bills.bulkPut(parsed.bills);
-    }
-    if (Array.isArray(parsed.customers)) {
-      await db.customers.bulkPut(parsed.customers);
-    }
-    if (Array.isArray(parsed.khataPayments)) {
-      await db.khataPayments.bulkPut(parsed.khataPayments);
-    }
-  });
+  );
 }

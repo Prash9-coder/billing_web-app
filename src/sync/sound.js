@@ -56,3 +56,22 @@ export function playCheckoutChime(enabled = true) {
     // Ignore audio errors
   }
 }
+
+export function speakBillConfirmation(amount, language = 'en', enabled = true) {
+  if (!enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const rounded = Math.round(Number(amount) || 0);
+    const text =
+      language === 'te'
+        ? `${rounded} రూపాయల బిల్ సేవ్ అయింది`
+        : `${rounded} rupees bill saved`;
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = language === 'te' ? 'te-IN' : 'en-IN';
+    utter.rate = 1.02;
+    utter.pitch = 1.05;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Ignore speech synthesis errors on unsupported browsers
+  }
+}

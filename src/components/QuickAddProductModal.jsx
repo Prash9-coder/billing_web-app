@@ -20,6 +20,7 @@ export function QuickAddProductModal({
   open,
   initialBarcode,
   initialProduct,
+  ownerUnlocked = true,
   onClose,
   onSave
 }) {
@@ -28,10 +29,14 @@ export function QuickAddProductModal({
   const [barcode, setBarcode] = useState('');
   const [category, setCategory] = useState('General');
   const [price, setPrice] = useState('');
+  const [mrp, setMrp] = useState('');
   const [costPrice, setCostPrice] = useState('');
+  const [packQty, setPackQty] = useState('');
+  const [packPrice, setPackPrice] = useState('');
   const [unit, setUnit] = useState('pcs');
   const [stock, setStock] = useState('20');
   const [lowStockThreshold, setLowStockThreshold] = useState('5');
+  const [expiryDate, setExpiryDate] = useState('');
   const [isLoose, setIsLoose] = useState(false);
   const [aliases, setAliases] = useState('');
   const [saving, setSaving] = useState(false);
@@ -44,10 +49,14 @@ export function QuickAddProductModal({
       setBarcode(initialProduct.barcode ?? '');
       setCategory(initialProduct.category || 'General');
       setPrice(String(initialProduct.price));
+      setMrp(initialProduct.mrp !== undefined ? String(initialProduct.mrp) : '');
       setCostPrice(initialProduct.costPrice !== undefined ? String(initialProduct.costPrice) : '');
+      setPackQty(initialProduct.packQty !== undefined ? String(initialProduct.packQty) : '');
+      setPackPrice(initialProduct.packPrice !== undefined ? String(initialProduct.packPrice) : '');
       setUnit(initialProduct.unit);
       setStock(String(initialProduct.stock));
       setLowStockThreshold(String(initialProduct.lowStockThreshold));
+      setExpiryDate(initialProduct.expiryDate ?? '');
       setIsLoose(initialProduct.isLoose);
       setAliases(initialProduct.aliases ?? '');
     } else {
@@ -56,10 +65,14 @@ export function QuickAddProductModal({
       setBarcode(initialBarcode ?? '');
       setCategory('General');
       setPrice('');
+      setMrp('');
       setCostPrice('');
+      setPackQty('');
+      setPackPrice('');
       setUnit('pcs');
       setStock('20');
       setLowStockThreshold('5');
+      setExpiryDate('');
       setIsLoose(!initialBarcode);
       setAliases('');
     }
@@ -79,10 +92,14 @@ export function QuickAddProductModal({
         barcode: barcode.trim() || undefined,
         category,
         price: Number(price) || 0,
+        mrp: mrp.trim() && Number(mrp) > 0 ? Number(mrp) : undefined,
         costPrice: costPrice.trim() ? Number(costPrice) : undefined,
+        packQty: packQty.trim() && Number(packQty) > 1 ? Number(packQty) : undefined,
+        packPrice: packPrice.trim() && Number(packPrice) > 0 ? Number(packPrice) : undefined,
         unit,
         stock: Number(stock) || 0,
         lowStockThreshold: Number(lowStockThreshold) || 5,
+        expiryDate: expiryDate.trim() || undefined,
         isLoose,
         quickFavorite: isLoose,
         aliases: aliases.trim() || undefined,
@@ -163,10 +180,10 @@ export function QuickAddProductModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Selling Price (₹) *
+                Shop Price (₹) *
               </label>
               <input
                 type="number"
@@ -176,33 +193,50 @@ export function QuickAddProductModal({
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 placeholder="0"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base font-bold text-teal-800 focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base font-bold text-teal-800 focus:border-teal-600 focus:outline-none"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Purchase Cost (₹)
+                MRP (₹)
               </label>
               <input
                 type="number"
                 step="0.01"
                 min="0"
-                value={costPrice}
-                onChange={(e) => setCostPrice(e.target.value)}
+                value={mrp}
+                onChange={(e) => setMrp(e.target.value)}
                 placeholder="Optional"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
               />
             </div>
 
-            <div className="col-span-2 sm:col-span-1">
+            {ownerUnlocked && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Cost (₹)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={costPrice}
+                  onChange={(e) => setCostPrice(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                />
+              </div>
+            )}
+
+            <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Category
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-2.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -210,6 +244,37 @@ export function QuickAddProductModal({
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Bundle / Tray Qty (e.g. 30 eggs)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="2"
+                value={packQty}
+                onChange={(e) => setPackQty(e.target.value)}
+                placeholder="Optional (e.g. 4 or 30)"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Bundle / Tray Price (₹)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={packPrice}
+                onChange={(e) => setPackPrice(e.target.value)}
+                placeholder="e.g. 195"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
             </div>
           </div>
 
@@ -235,29 +300,40 @@ export function QuickAddProductModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Stock Quantity
+                Stock Qty
               </label>
               <input
                 type="number"
                 step="0.01"
                 value={stock}
                 onChange={(e) => setStock(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Low Stock Alert At
+                Low Alert
               </label>
               <input
                 type="number"
                 step="1"
                 value={lowStockThreshold}
                 onChange={(e) => setLowStockThreshold(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Expiry Date
+              </label>
+              <input
+                type="date"
+                value={expiryDate}
+                onChange={(e) => setExpiryDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-2.5 py-2.5 text-xs focus:border-teal-600 focus:outline-none"
               />
             </div>
           </div>

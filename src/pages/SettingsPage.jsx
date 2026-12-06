@@ -3,8 +3,11 @@ import {
   Check,
   Database,
   Download,
+  Lock,
+  MessageCircle,
   RefreshCw,
   Save,
+  ShieldCheck,
   Store,
   Upload,
   Volume2,
@@ -16,26 +19,63 @@ import {
   saveSettingsLocal
 } from '../db/localDb.js';
 import { syncEngine } from '../sync/syncEngine.js';
+import { deliverWhatsAppMessage } from '../sync/whatsapp.js';
 import { generateShopCode } from '../utils/billing.js';
 
 export function SettingsPage({ settings, syncStatus, t }) {
   const [form, setForm] = useState(settings);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [syncTestResult, setSyncTestResult] = useState(null);
+  const [testingSync, setTestingSync] = useState(false);
+  const [waTestPhone, setWaTestPhone] = useState('');
+  const [waTestResult, setWaTestResult] = useState(null);
   const [backupNotice, setBackupNotice] = useState(null);
   const restoreInputRef = useRef(null);
 
+  const buildCleanedForm = () => ({
+    ...form,
+    shopCode: form.shopCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') || 'KIRANA-101',
+    upiPayeeName: form.upiPayeeName.trim() || form.shopName,
+    ownerPin: form.ownerPin.replace(/\D/g, '').slice(0, 4)
+  });
+
   const handleSave = async (e) => {
     e.preventDefault();
-    const cleaned = {
-      ...form,
-      shopCode: form.shopCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') || 'KIRANA-101',
-      upiPayeeName: form.upiPayeeName.trim() || form.shopName
-    };
+    const cleaned = buildCleanedForm();
     await saveSettingsLocal(cleaned, true);
     setForm(cleaned);
     await syncEngine.reconnect();
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2200);
+  };
+
+  const handleTestSync = async () => {
+    setTestingSync(true);
+    setSyncTestResult(null);
+    try {
+      const cleaned = buildCleanedForm();
+      const res = await syncEngine.testConnection(cleaned);
+      setSyncTestResult(res);
+    } finally {
+      setTestingSync(false);
+    }
+  };
+
+  const handleTestWhatsApp = async () => {
+    setWaTestResult(null);
+    const cleaned = buildCleanedForm();
+    const res = await deliverWhatsAppMessage({
+      phone: waTestPhone,
+      message: `Test receipt from ${cleaned.shopName}. Direct WhatsApp sending is working!`,
+      settings: cleaned,
+      billNumber: 'TEST-01',
+      total: 10
+    });
+    setWaTestResult(
+      res.ok
+        ? { ok: true, text: res.method === 'api' ? `Test sent directly to ${res.to}!` : 'Opened WhatsApp link.' }
+        : { ok: false, text: res.error }
+    );
   };
 
   const handleDownloadBackup = async () => {
@@ -65,6 +105,7 @@ export function SettingsPage({ settings, syncStatus, t }) {
   return (
     <div className="space-y-4 pb-20 lg:pb-6">
       <form onSubmit={handleSave} className="space-y-4">
+        {/* Shop Details */}
         <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -111,7 +152,7 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 type="text"
                 value={form.upiId}
                 onChange={(e) => setForm({ ...form, upiId: e.target.value })}
-                placeholder="e.g. 9848012345@ybl or shop@okaxis"
+                placeholder="e.g. 9848012345@ybl or Soundbox Merchant UPI"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
               />
             </div>
@@ -130,7 +171,7 @@ export function SettingsPage({ settings, syncStatus, t }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 {t.languageLabel}
@@ -138,7 +179,7 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <div className="grid grid-cols-2 gap-2">
                 {[
                   { id: 'en', label: 'English' },
-                  { id: 'te', label: 'తెలుగు (Telugu)' }
+                  { id: 'te', label: 'తెలుగు' }
                 ].map((lang) => (
                   <button
                     key={lang.id}
@@ -156,10 +197,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
-              <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
                 <Volume2 className="h-4 w-4 text-teal-700" />
-                Scanner Beep & Checkout Sound
+                Beep Sound
               </span>
               <input
                 type="checkbox"
@@ -168,24 +209,214 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 className="h-4 w-4 accent-teal-700"
               />
             </label>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                <Volume2 className="h-4 w-4 text-indigo-700" />
+                Spoken Bill Alert
+              </span>
+              <input
+                type="checkbox"
+                checked={form.voiceConfirmEnabled !== false}
+                onChange={(e) => setForm({ ...form, voiceConfirmEnabled: e.target.checked })}
+                className="h-4 w-4 accent-teal-700"
+              />
+            </label>
           </div>
         </div>
 
+        {/* Owner PIN & Staff Lock */}
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Lock className="h-5 w-5 text-teal-700" />
+            <h2 className="text-lg font-extrabold text-slate-900">Owner PIN & Helper Lock</h2>
+          </div>
+          <p className="text-xs text-slate-500">
+            Set a 4-digit PIN so staff on Counter 2 can bill & view stock without seeing profit
+            margins, cancelling bills, or changing Setup. Leave empty to disable lock.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                4-Digit Owner PIN (optional)
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={form.ownerPin ?? ''}
+                onChange={(e) => setForm({ ...form, ownerPin: e.target.value.replace(/\D/g, '') })}
+                placeholder="e.g. 1234"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm tracking-widest"
+              />
+            </div>
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+              <span className="text-xs font-bold text-slate-800">
+                Lock This Device as Helper Counter (Requires PIN to unlock)
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(form.staffMode)}
+                onChange={(e) => setForm({ ...form, staffMode: e.target.checked })}
+                className="h-4 w-4 accent-teal-700"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Direct WhatsApp Auto-Send (No WhatsApp App Open) */}
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center gap-2">
+            <MessageCircle className="h-5 w-5 text-emerald-700" />
+            <h2 className="text-lg font-extrabold text-slate-900">
+              WhatsApp Direct Send (Without Opening WhatsApp)
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500">
+            Browsers cannot send silently from personal WhatsApp for security reasons. Connect{' '}
+            <strong>Meta WhatsApp Cloud API</strong> or a <strong>Webhook (AiSensy / Interakt / Twilio)</strong>{' '}
+            to send receipts directly in the background when you tap WhatsApp Bill.
+          </p>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              WhatsApp Sending Mode
+            </label>
+            <select
+              value={form.whatsappMode ?? 'link'}
+              onChange={(e) => setForm({ ...form, whatsappMode: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
+            >
+              <option value="link">Free wa.me Link (Opens WhatsApp with pre-filled bill)</option>
+              <option value="meta">Meta WhatsApp Cloud API (Auto-send in background)</option>
+              <option value="webhook">Custom Webhook URL (AiSensy / Interakt / n8n)</option>
+            </select>
+          </div>
+
+          {form.whatsappMode === 'meta' && (
+            <div className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Phone Number ID
+                </label>
+                <input
+                  type="text"
+                  value={form.whatsappPhoneNumberId ?? ''}
+                  onChange={(e) => setForm({ ...form, whatsappPhoneNumberId: e.target.value })}
+                  placeholder="From Meta Developers"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Access Token
+                </label>
+                <input
+                  type="password"
+                  value={form.whatsappToken ?? ''}
+                  onChange={(e) => setForm({ ...form, whatsappToken: e.target.value })}
+                  placeholder="EAAG..."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Template Name (optional)
+                </label>
+                <input
+                  type="text"
+                  value={form.whatsappTemplateName ?? ''}
+                  onChange={(e) => setForm({ ...form, whatsappTemplateName: e.target.value })}
+                  placeholder="e.g. kirana_bill (or leave empty)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+          )}
+
+          {form.whatsappMode === 'webhook' && (
+            <div className="rounded-xl bg-slate-50 p-3">
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                Webhook Endpoint URL
+              </label>
+              <input
+                type="url"
+                value={form.whatsappWebhookUrl ?? ''}
+                onChange={(e) => setForm({ ...form, whatsappWebhookUrl: e.target.value })}
+                placeholder="https://your-webhook-url..."
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+          )}
+
+          {form.whatsappMode !== 'link' && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                type="tel"
+                value={waTestPhone}
+                onChange={(e) => setWaTestPhone(e.target.value)}
+                placeholder="Test 10-digit mobile..."
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleTestWhatsApp}
+                className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                Test Direct WhatsApp Send
+              </button>
+              {waTestResult && (
+                <span
+                  className={`text-xs font-bold ${
+                    waTestResult.ok ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {waTestResult.text}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 2-Device Live Sync Setup */}
         <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Wifi className="h-5 w-5 text-teal-700" />
               <h2 className="text-lg font-extrabold text-slate-900">{t.twoDeviceSync}</h2>
             </div>
-            <button
-              type="button"
-              onClick={() => void syncEngine.syncNow(true)}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              {t.syncNow} ({syncStatus.pendingCount} queued)
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={testingSync}
+                onClick={handleTestSync}
+                className="flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {testingSync ? 'Testing...' : 'Test Sync Connection'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void syncEngine.syncNow(true)}
+                className="flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {t.syncNow} ({syncStatus.pendingCount} queued)
+              </button>
+            </div>
           </div>
+
+          {syncTestResult && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs font-bold ${
+                syncTestResult.ok
+                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border border-rose-200 bg-rose-50 text-rose-800'
+              }`}
+            >
+              {syncTestResult.message}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
@@ -229,8 +460,8 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 onChange={(e) => setForm({ ...form, syncMode: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
               >
-                <option value="builtin">Built-in Live Server (Default)</option>
-                <option value="supabase">Supabase Cloud (Static hosting)</option>
+                <option value="builtin">Built-in Live Server (Node/Render)</option>
+                <option value="supabase">Supabase Cloud (Recommended for Vercel)</option>
                 <option value="offline">Offline Device Only</option>
               </select>
             </div>
@@ -292,6 +523,7 @@ export function SettingsPage({ settings, syncStatus, t }) {
         </div>
       </form>
 
+      {/* Backup & Restore */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -299,7 +531,7 @@ export function SettingsPage({ settings, syncStatus, t }) {
             <div>
               <h3 className="text-sm font-bold text-slate-900">Data Backup & Restore (JSON)</h3>
               <p className="text-xs text-slate-500">
-                Save a full copy of items, bills, and Khata on your phone/computer anytime
+                Save a full copy of items, bills, expenses, and Khata on your phone/computer anytime
               </p>
             </div>
           </div>

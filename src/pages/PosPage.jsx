@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Camera,
   Clock,
+  Mic,
+  MicOff,
   Minus,
   PauseCircle,
   PlayCircle,
@@ -29,11 +31,20 @@ import {
   saveProductLocal,
   saveSettingsLocal
 } from '../db/localDb.js';
-import { playCheckoutChime, playScanBeep } from '../sync/sound.js';
+import { playCheckoutChime, playScanBeep, speakBillConfirmation } from '../sync/sound.js';
 import { syncEngine } from '../sync/syncEngine.js';
-import { computeCartTotals, formatRupees, generateId, roundCurrency, roundStock } from '../utils/billing.js';
+import {
+  computeCartTotals,
+  computeLinePricing,
+  formatRupees,
+  generateId,
+  getExpiryStatus,
+  parseVoiceItemQuery,
+  roundCurrency,
+  roundStock
+} from '../utils/billing.js';
 
-export function PosPage({ settings, t }) {
+export function PosPage({ settings, t, ownerUnlocked = true }) {
   const products = useLiveQuery(() => db.products.toArray(), [], []);
   const heldBills = useLiveQuery(() => db.heldBills.orderBy('createdAt').toArray(), [], []);
   const pendingPayments = useLiveQuery(
@@ -55,6 +66,7 @@ export function PosPage({ settings, t }) {
   const [unknownBarcode, setUnknownBarcode] = useState(undefined);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [listening, setListening] = useState(false);
   const [toast, setToast] = useState(null);
 
   const scanBufferRef = useRef({ text: '', lastAt: 0 });
@@ -104,17 +116,27 @@ export function PosPage({ settings, t }) {
         const next = [...prev];
         const cur = next[existingIdx];
         const newQty = roundStock(cur.qty + qty);
+        const pricing = computeLinePricing(product, newQty);
         next[existingIdx] = {
           ...cur,
           qty: newQty,
-          lineTotal: roundCurrency(newQty * cur.unitPrice)
+          lineTotal: pricing.lineTotal,
+          savings: pricing.savings,
+          packDealApplied: pricing.packDealApplied
         };
         return next;
       }
-      const lineTotal =
+      const pricing =
         lineTotalOverride !== undefined
-          ? roundCurrency(lineTotalOverride)
-          : roundCurrency(qty * product.price);
+          ? {
+              lineTotal: roundCurrency(lineTotalOverride),
+              savings:
+                product.mrp && product.mrp > product.price
+                  ? roundCurrency(Math.max(0, qty * product.mrp - lineTotalOverride))
+                  : 0,
+              packDealApplied: false
+            }
+          : computeLinePricing(product, qty);
       return [
         ...prev,
         {
@@ -124,9 +146,14 @@ export function PosPage({ settings, t }) {
           nameTe: product.nameTe,
           barcode: product.barcode,
           unitPrice: product.price,
+          mrp: product.mrp,
+          packQty: product.packQty,
+          packPrice: product.packPrice,
           qty,
           unit: product.unit,
-          lineTotal,
+          lineTotal: pricing.lineTotal,
+          savings: pricing.savings,
+          packDealApplied: pricing.packDealApplied,
           costPrice: product.costPrice
         }
       ];
@@ -188,14 +215,53 @@ export function PosPage({ settings, t }) {
           const step = item.unit === 'kg' || item.unit === 'L' ? 0.25 * delta : delta;
           const nextQty = roundStock(item.qty + step);
           if (nextQty <= 0) return null;
+          const prod = activeProducts.find((p) => p.id === item.productId) || {
+            price: item.unitPrice,
+            mrp: item.mrp,
+            packQty: item.packQty,
+            packPrice: item.packPrice
+          };
+          const pricing = computeLinePricing(prod, nextQty);
           return {
             ...item,
             qty: nextQty,
-            lineTotal: roundCurrency(nextQty * item.unitPrice)
+            lineTotal: pricing.lineTotal,
+            savings: pricing.savings,
+            packDealApplied: pricing.packDealApplied
           };
         })
         .filter((x) => x !== null)
     );
+  };
+
+  const handleVoiceSearch = () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('Voice input works best in Google Chrome');
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = settings.language === 'te' ? 'te-IN' : 'en-IN';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setListening(true);
+      rec.onresult = (event) => {
+        const spoken = event.results?.[0]?.[0]?.transcript || '';
+        const parsed = parseVoiceItemQuery(spoken, activeProducts);
+        if (parsed.product) {
+          addProductToCart(parsed.product, parsed.qty);
+        } else {
+          setSearch(parsed.queryText || spoken);
+          showToast(`Heard: "${spoken}"`);
+        }
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      rec.start();
+    } catch {
+      setListening(false);
+    }
   };
 
   const handleHoldBill = async () => {
@@ -235,6 +301,7 @@ export function PosPage({ settings, t }) {
   const handleConfirmBill = async (bill) => {
     await completeBillLocal(bill);
     playCheckoutChime(settings.beepEnabled);
+    speakBillConfirmation(bill.total, settings.language, settings.voiceConfirmEnabled);
     void syncEngine.syncNow();
   };
 
@@ -270,8 +337,20 @@ export function PosPage({ settings, t }) {
                 }
               }}
               placeholder={t.searchPlaceholder}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-11 text-sm focus:border-teal-600 focus:bg-white focus:outline-none"
             />
+            <button
+              type="button"
+              onClick={handleVoiceSearch}
+              title={t.voiceSearch}
+              className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 transition ${
+                listening
+                  ? 'animate-pulse bg-rose-100 text-rose-700'
+                  : 'text-slate-500 hover:bg-slate-200 hover:text-teal-700'
+              }`}
+            >
+              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
           </div>
 
           <button
@@ -345,6 +424,7 @@ export function PosPage({ settings, t }) {
           {filteredProducts.map((product) => {
             const isLow = product.stock <= product.lowStockThreshold && product.stock > 0;
             const isOut = product.stock <= 0;
+            const exp = getExpiryStatus(product.expiryDate);
             const title =
               settings.language === 'te' && product.nameTe ? product.nameTe : product.name;
             const sub = settings.language === 'te' && product.nameTe ? product.name : product.nameTe;
@@ -366,6 +446,26 @@ export function PosPage({ settings, t }) {
                     )}
                   </div>
                   {sub && <p className="mt-0.5 truncate text-[11px] text-slate-500">{sub}</p>}
+                  {(product.packQty > 1 && product.packPrice > 0) || (exp && exp.status !== 'ok') ? (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {product.packQty > 1 && product.packPrice > 0 && (
+                        <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                          {product.packQty} = {formatRupees(product.packPrice)}
+                        </span>
+                      )}
+                      {exp && exp.status !== 'ok' && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            exp.status === 'expired'
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-amber-200 text-amber-950'
+                          }`}
+                        >
+                          {exp.status === 'expired' ? 'Expired' : `Exp ${exp.daysLeft}d`}
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="mt-3 flex items-end justify-between">
@@ -477,6 +577,11 @@ export function PosPage({ settings, t }) {
                   </p>
                   <p className="text-xs text-slate-500">
                     {formatRupees(item.unitPrice)}/{item.unit}
+                    {item.packDealApplied && (
+                      <span className="ml-1.5 rounded bg-teal-100 px-1 py-0.5 text-[10px] font-bold text-teal-800">
+                        Pack Deal
+                      </span>
+                    )}
                   </p>
                 </div>
 
@@ -538,6 +643,11 @@ export function PosPage({ settings, t }) {
             <span>{t.total}</span>
             <span className="text-xl text-teal-700">{formatRupees(totals.total)}</span>
           </div>
+          {totals.totalSavings > 0 && (
+            <div className="rounded-lg bg-emerald-50 px-2.5 py-1 text-center text-xs font-extrabold text-emerald-800">
+              {t.youSaved}: {formatRupees(totals.totalSavings)}
+            </div>
+          )}
 
           <button
             type="button"
@@ -623,6 +733,7 @@ export function PosPage({ settings, t }) {
       <QuickAddProductModal
         open={quickAddOpen}
         initialBarcode={unknownBarcode}
+        ownerUnlocked={ownerUnlocked}
         onClose={() => {
           setQuickAddOpen(false);
           setUnknownBarcode(undefined);
@@ -640,6 +751,7 @@ export function PosPage({ settings, t }) {
         subtotal={totals.subtotal}
         discount={totals.discount}
         total={totals.total}
+        totalSavings={totals.totalSavings}
         customers={customers}
         settings={settings}
         t={t}
@@ -674,6 +786,7 @@ export function PosPage({ settings, t }) {
         onVerifyPaid={async (pending, bill) => {
           await markPendingPaymentPaidLocal(pending, bill);
           playCheckoutChime(settings.beepEnabled);
+          speakBillConfirmation(bill.total, settings.language, settings.voiceConfirmEnabled);
           void syncEngine.syncNow();
         }}
         onMoveToCart={async (pending) => {

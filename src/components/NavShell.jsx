@@ -3,10 +3,12 @@ import {
   BookOpen,
   Download,
   Globe,
+  Lock,
   Package,
   RefreshCw,
   ScanBarcode,
   Settings,
+  Unlock,
   Wifi,
   WifiOff
 } from 'lucide-react';
@@ -20,6 +22,8 @@ export function NavShell({
   t,
   showInstallBanner,
   onGoToDownload,
+  ownerUnlocked,
+  onToggleOwnerLock,
   children
 }) {
   const navItems = [
@@ -67,6 +71,22 @@ export function NavShell({
               >
                 <Download className="h-3.5 w-3.5" />
                 Install App
+              </button>
+            )}
+
+            {settings.ownerPin && (
+              <button
+                type="button"
+                onClick={onToggleOwnerLock}
+                className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold ${
+                  ownerUnlocked
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-amber-300 bg-amber-50 text-amber-900'
+                }`}
+                title={ownerUnlocked ? 'Lock Owner PIN' : 'Unlock Owner PIN'}
+              >
+                {ownerUnlocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{ownerUnlocked ? 'Owner' : 'Staff'}</span>
               </button>
             )}
 

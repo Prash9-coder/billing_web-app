@@ -38,11 +38,39 @@ export function generateBillNumber(deviceName) {
   return `${tag}-${hh}${mm}${sec}`;
 }
 
+export function computeLinePricing(product, qty) {
+  const safeQty = Math.max(0, Number(qty) || 0);
+  const price = Math.max(0, Number(product.price) || 0);
+  const packQty = Number(product.packQty) || 0;
+  const packPrice = Number(product.packPrice) || 0;
+
+  let lineTotal = roundCurrency(safeQty * price);
+  let packDealApplied = false;
+
+  if (packQty > 1 && packPrice > 0 && safeQty >= packQty) {
+    const packs = Math.floor((safeQty + 1e-9) / packQty);
+    const rem = roundStock(safeQty - packs * packQty);
+    const bundleTotal = roundCurrency(packs * packPrice + rem * price);
+    if (bundleTotal < lineTotal) {
+      lineTotal = bundleTotal;
+      packDealApplied = true;
+    }
+  }
+
+  const mrpUnit = product.mrp && product.mrp > price ? Number(product.mrp) : price;
+  const mrpTotal = roundCurrency(Math.max(lineTotal, safeQty * mrpUnit));
+  const savings = roundCurrency(Math.max(0, mrpTotal - lineTotal));
+
+  return { lineTotal, mrpTotal, savings, packDealApplied };
+}
+
 export function computeCartTotals(items, discountInput = 0) {
   const subtotal = roundCurrency(items.reduce((sum, item) => sum + item.lineTotal, 0));
   const safeDiscount = Math.max(0, Math.min(subtotal, roundCurrency(discountInput || 0)));
   const total = roundCurrency(Math.max(0, subtotal - safeDiscount));
-  return { subtotal, discount: safeDiscount, total };
+  const itemSavings = roundCurrency(items.reduce((sum, item) => sum + (item.savings || 0), 0));
+  const totalSavings = roundCurrency(itemSavings + safeDiscount);
+  return { subtotal, discount: safeDiscount, total, totalSavings };
 }
 
 export function calculateChange(total, cashReceived) {
@@ -64,6 +92,77 @@ export function buildUpiPaymentUri({ upiId, payeeName, amount, billNumber }) {
     tn
   });
   return `upi://pay?${query.toString()}`;
+}
+
+export function getExpiryStatus(expiryDateStr, nowMs = Date.now()) {
+  if (!expiryDateStr || typeof expiryDateStr !== 'string') return null;
+  const parsed = Date.parse(`${expiryDateStr.trim()}T23:59:59`);
+  if (!Number.isFinite(parsed)) return null;
+  const todayStart = new Date(nowMs);
+  todayStart.setHours(0, 0, 0, 0);
+  const diffDays = Math.ceil((parsed - todayStart.getTime()) / (1000 * 60 * 60 * 24)) - 1;
+  if (diffDays <= 0) return { status: 'expired', daysLeft: diffDays };
+  if (diffDays <= 5) return { status: 'soon', daysLeft: diffDays };
+  return { status: 'ok', daysLeft: diffDays };
+}
+
+export function parseVoiceItemQuery(transcript, products) {
+  const raw = (transcript || '').trim().toLowerCase();
+  if (!raw) return { qty: 1, product: null, queryText: '' };
+
+  let normalized = raw
+    .replace(/\bhalf\b|\bara\b/g, '0.5')
+    .replace(/\bquarter\b|\bpavu\b/g, '0.25')
+    .replace(/\bone\b|\boka\b/g, '1')
+    .replace(/\btwo\b|\brendu\b/g, '2')
+    .replace(/\bthree\b|\bmoodu\b/g, '3')
+    .replace(/\bfive\b|\baidu\b/g, '5');
+
+  let qty = 1;
+  let spokenUnit = null;
+
+  const qtyUnitMatch = normalized.match(
+    /^(\d+(?:\.\d+)?)\s*(kg|kilo|kilos|g|gm|gms|gram|grams|l|ltr|liter|litre|ml|pkt|packet|packets|pc|pcs)?\b\s*(.*)$/i
+  );
+  if (qtyUnitMatch) {
+    const parsedNum = Number(qtyUnitMatch[1]);
+    if (Number.isFinite(parsedNum) && parsedNum > 0) {
+      qty = parsedNum;
+      spokenUnit = qtyUnitMatch[2]?.toLowerCase() || null;
+      normalized = (qtyUnitMatch[3] || '').trim();
+    }
+  }
+
+  const queryText = normalized.trim();
+  if (!queryText) return { qty, product: null, queryText: raw };
+
+  const tokens = queryText.split(/\s+/).filter(Boolean);
+  let best = null;
+  let bestScore = 0;
+
+  for (const prod of products) {
+    if (prod.deleted) continue;
+    const hay = `${prod.name} ${prod.nameTe ?? ''} ${prod.aliases ?? ''} ${prod.category}`.toLowerCase();
+    let score = 0;
+    if (hay.includes(queryText)) score += 10;
+    for (const tok of tokens) {
+      if (hay.includes(tok)) score += 3;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = prod;
+    }
+  }
+
+  if (best && spokenUnit) {
+    if ((spokenUnit === 'g' || spokenUnit === 'gm' || spokenUnit === 'gms' || spokenUnit === 'gram' || spokenUnit === 'grams') && best.unit === 'kg') {
+      qty = roundStock(qty / 1000);
+    } else if (spokenUnit === 'ml' && best.unit === 'L') {
+      qty = roundStock(qty / 1000);
+    }
+  }
+
+  return { qty, product: bestScore >= 3 ? best : null, queryText };
 }
 
 export function formatWhatsAppBillText(bill, settings) {
@@ -90,6 +189,9 @@ export function formatWhatsAppBillText(bill, settings) {
     lines.push(`Discount: -${formatRupees(bill.discount)}`);
   }
   lines.push(`*Total: ${formatRupees(bill.total)}*`);
+  if ((bill.totalSavings || 0) > 0) {
+    lines.push(`You Saved: *${formatRupees(bill.totalSavings)}*`);
+  }
   lines.push(`Paid via: ${bill.paymentMode.toUpperCase()}`);
 
   if (bill.udhaarAmount > 0) {
@@ -139,7 +241,7 @@ function escapeCsvCell(value) {
 
 export function productsToCsv(products) {
   const header =
-    'name,nameTe,barcode,category,price,costPrice,unit,stock,lowStockThreshold,isLoose,aliases';
+    'name,nameTe,barcode,category,price,mrp,costPrice,packQty,packPrice,unit,stock,lowStockThreshold,expiryDate,isLoose,aliases';
   const rows = products
     .filter((p) => !p.deleted)
     .map((p) =>
@@ -149,16 +251,46 @@ export function productsToCsv(products) {
         p.barcode ?? '',
         p.category,
         p.price,
+        p.mrp ?? '',
         p.costPrice ?? '',
+        p.packQty ?? '',
+        p.packPrice ?? '',
         p.unit,
         p.stock,
         p.lowStockThreshold,
+        p.expiryDate ?? '',
         p.isLoose ? 'true' : 'false',
         p.aliases ?? ''
       ]
         .map(escapeCsvCell)
         .join(',')
     );
+  return [header, ...rows].join('\n');
+}
+
+export function billsToCsv(bills) {
+  const header =
+    'billNumber,date,deviceName,status,paymentMode,subtotal,discount,total,cashPaid,upiPaid,udhaarAmount,totalSavings,customerName,items';
+  const rows = bills.map((b) =>
+    [
+      b.billNumber,
+      new Date(b.createdAt).toISOString(),
+      b.deviceName,
+      b.status,
+      b.paymentMode,
+      b.subtotal,
+      b.discount,
+      b.total,
+      b.cashPaid,
+      b.upiPaid,
+      b.udhaarAmount,
+      b.totalSavings ?? 0,
+      b.customerName ?? '',
+      b.items.map((i) => `${i.name} x${i.qty}`).join(' | ')
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
   return [header, ...rows].join('\n');
 }
 
@@ -208,7 +340,10 @@ export function parseProductsCsv(csvText) {
     const rawUnit = get('unit');
     const unit = VALID_UNITS.includes(rawUnit) ? rawUnit : 'pcs';
     const price = Number(get('price')) || 0;
+    const mrpRaw = Number(get('mrp'));
     const costRaw = Number(get('costprice'));
+    const packQtyRaw = Number(get('packqty'));
+    const packPriceRaw = Number(get('packprice'));
     const stock = Number(get('stock')) || 0;
     const lowStock = Number(get('lowstockthreshold')) || 5;
     const isLooseVal = get('isloose').toLowerCase();
@@ -221,10 +356,14 @@ export function parseProductsCsv(csvText) {
       barcode: get('barcode') || undefined,
       category: get('category') || 'General',
       price: roundCurrency(price),
+      mrp: Number.isFinite(mrpRaw) && mrpRaw > 0 ? roundCurrency(mrpRaw) : undefined,
       costPrice: Number.isFinite(costRaw) && costRaw > 0 ? roundCurrency(costRaw) : undefined,
+      packQty: Number.isFinite(packQtyRaw) && packQtyRaw > 1 ? packQtyRaw : undefined,
+      packPrice: Number.isFinite(packPriceRaw) && packPriceRaw > 0 ? roundCurrency(packPriceRaw) : undefined,
       unit,
       stock: roundStock(stock),
       lowStockThreshold: lowStock,
+      expiryDate: get('expirydate') || undefined,
       isLoose,
       quickFavorite: isLoose,
       aliases: get('aliases') || undefined,

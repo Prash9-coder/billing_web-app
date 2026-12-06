@@ -2,12 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WebSocket } from 'ws';
 import { createKiranaServer } from '../server/index.js';
+import { dispatchWhatsAppPayload } from '../server/whatsappHandler.js';
 import {
+  billsToCsv,
   buildUpiPaymentUri,
   calculateChange,
   computeCartTotals,
+  computeLinePricing,
   formatWhatsAppBillText,
+  getExpiryStatus,
   parseProductsCsv,
+  parseVoiceItemQuery,
   productsToCsv
 } from '../src/utils/billing.js';
 
@@ -347,8 +352,96 @@ test('2-device live sync, atomic stock deduction, void restore, and khata balanc
     assert.equal(snap3.pendingPayments.find((p) => p.id === 'pend-1')?.status, 'waiting');
     assert.equal(snap3.products.find((p) => p.id === 'prod-oil')?.stock, 18);
 
+    // Device 1 logs a shop expense; verify sync returns it
+    const exp = {
+      id: 'exp-1',
+      title: 'Milk Van',
+      category: 'Milk / Dairy Van',
+      amount: 950,
+      paymentMode: 'cash',
+      deviceId: 'dev-1',
+      deviceName: 'Counter 1',
+      createdAt: 3300,
+      updatedAt: 3300
+    };
+    await fetch(`${baseUrl}/api/sync/KR-9090/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: 'dev-1',
+        mutations: [{ id: 'm8', entityType: 'expense', entityId: exp.id, payload: exp, createdAt: 3300 }]
+      })
+    });
+    const snapRes4 = await fetch(`${baseUrl}/api/sync/KR-9090?since=0`);
+    const snap4 = await snapRes4.json();
+    assert.equal(snap4.expenses.find((e) => e.id === 'exp-1')?.amount, 950);
+
     ws2.close();
   } finally {
     await srv.close();
   }
+});
+
+test('MRP savings, bundle pack deals, expiry status, voice query parser, and WhatsApp validation', async () => {
+  const eggs = {
+    id: 'prod-eggs',
+    name: 'Farm Eggs',
+    aliases: 'gudlu,eggs',
+    price: 7,
+    mrp: 8,
+    packQty: 30,
+    packPrice: 195,
+    unit: 'pcs'
+  };
+  const pricing = computeLinePricing(eggs, 32);
+  // 1 tray (30 = 195) + 2 loose (14) = 209; MRP = 32 * 8 = 256 -> savings 47
+  assert.equal(pricing.lineTotal, 209);
+  assert.equal(pricing.savings, 47);
+  assert.equal(pricing.packDealApplied, true);
+
+  const now = Date.UTC(2026, 11, 6, 10, 0, 0);
+  assert.equal(getExpiryStatus('2026-12-05', now)?.status, 'expired');
+  assert.equal(getExpiryStatus('2026-12-09', now)?.status, 'soon');
+  assert.equal(getExpiryStatus('2026-12-25', now)?.status, 'ok');
+
+  const catalog = [
+    { id: 'rice', name: 'Sona Masoori Rice', aliases: 'biyyam,rice', unit: 'kg', price: 58 },
+    { id: 'dal', name: 'Toor Dal', aliases: 'pappu,dal', unit: 'kg', price: 155 }
+  ];
+  const voice1 = parseVoiceItemQuery('2 kg sona rice', catalog);
+  assert.equal(voice1.product?.id, 'rice');
+  assert.equal(voice1.qty, 2);
+
+  const voice2 = parseVoiceItemQuery('500g pappu', catalog);
+  assert.equal(voice2.product?.id, 'dal');
+  assert.equal(voice2.qty, 0.5);
+
+  const csvOut = billsToCsv([
+    {
+      billNumber: 'C1-100',
+      createdAt: now,
+      deviceName: 'Counter 1',
+      status: 'completed',
+      paymentMode: 'cash',
+      subtotal: 209,
+      discount: 0,
+      total: 209,
+      cashPaid: 209,
+      upiPaid: 0,
+      udhaarAmount: 0,
+      totalSavings: 47,
+      items: [{ name: 'Farm Eggs', qty: 32 }]
+    }
+  ]);
+  assert.ok(csvOut.includes('C1-100'));
+  assert.ok(csvOut.includes('Farm Eggs x32'));
+
+  const missingPhone = await dispatchWhatsAppPayload({ mode: 'meta', phone: '', message: 'hi' });
+  assert.equal(missingPhone.status, 400);
+  const missingCreds = await dispatchWhatsAppPayload({
+    mode: 'meta',
+    phone: '9876543210',
+    message: 'Bill ₹100'
+  });
+  assert.equal(missingCreds.status, 400);
 });

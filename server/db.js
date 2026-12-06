@@ -64,6 +64,15 @@ export class KiranaSyncStore {
       );
       CREATE INDEX IF NOT EXISTS idx_pending_shop_updated ON pending_payments (shop_code, updated_at);
 
+      CREATE TABLE IF NOT EXISTS expenses (
+        shop_code TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (shop_code, id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_expenses_shop_updated ON expenses (shop_code, updated_at);
+
       CREATE TABLE IF NOT EXISTS shop_settings (
         shop_code TEXT PRIMARY KEY,
         data TEXT NOT NULL,
@@ -112,6 +121,11 @@ export class KiranaSyncStore {
       .all(shopCode, since)
       .map((r) => JSON.parse(r.data));
 
+    const expenses = this.db
+      .prepare('SELECT data FROM expenses WHERE shop_code = ? AND updated_at >= ? ORDER BY updated_at DESC LIMIT 500')
+      .all(shopCode, since)
+      .map((r) => JSON.parse(r.data));
+
     const settingsRow = this.db
       .prepare('SELECT data, updated_at FROM shop_settings WHERE shop_code = ?')
       .get(shopCode);
@@ -128,6 +142,7 @@ export class KiranaSyncStore {
       customers,
       khataPayments,
       pendingPayments,
+      expenses,
       settings
     };
   }
@@ -142,6 +157,7 @@ export class KiranaSyncStore {
     const changedCustomers = new Map();
     const changedPayments = new Map();
     const changedPendingPayments = new Map();
+    const changedExpenses = new Map();
     let changedSettings = null;
 
     const checkMutation = this.db.prepare(
@@ -182,6 +198,13 @@ export class KiranaSyncStore {
     );
     const upsertPendingPayment = this.db.prepare(`
       INSERT INTO pending_payments (shop_code, id, data, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(shop_code, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+    `);
+
+    const getExpense = this.db.prepare('SELECT data, updated_at FROM expenses WHERE shop_code = ? AND id = ?');
+    const upsertExpense = this.db.prepare(`
+      INSERT INTO expenses (shop_code, id, data, updated_at)
       VALUES (?, ?, ?, ?)
       ON CONFLICT(shop_code, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
     `);
@@ -344,6 +367,17 @@ export class KiranaSyncStore {
             );
             changedPendingPayments.set(normalized.id, normalized);
           }
+        } else if (mut.entityType === 'expense') {
+          const incoming = mut.payload;
+          const existingRow = getExpense.get(shopCode, incoming.id);
+          if (!existingRow || incoming.updatedAt >= existingRow.updated_at) {
+            const normalized = {
+              ...incoming,
+              updatedAt: Math.max(incoming.updatedAt, serverTime)
+            };
+            upsertExpense.run(shopCode, normalized.id, JSON.stringify(normalized), normalized.updatedAt);
+            changedExpenses.set(normalized.id, normalized);
+          }
         } else if (mut.entityType === 'settings') {
           const incoming = mut.payload;
           const incomingUpdated = incoming.updatedAt ?? serverTime;
@@ -356,6 +390,7 @@ export class KiranaSyncStore {
               shopAddress: incoming.shopAddress,
               upiId: incoming.upiId,
               upiPayeeName: incoming.upiPayeeName,
+              ownerPin: incoming.ownerPin ?? '',
               updatedAt: Math.max(incomingUpdated, serverTime)
             };
             upsertSettings.run(shopCode, JSON.stringify(profile), profile.updatedAt);
@@ -383,6 +418,7 @@ export class KiranaSyncStore {
         customers: Array.from(changedCustomers.values()),
         khataPayments: Array.from(changedPayments.values()),
         pendingPayments: Array.from(changedPendingPayments.values()),
+        expenses: Array.from(changedExpenses.values()),
         settings: changedSettings
       }
     };

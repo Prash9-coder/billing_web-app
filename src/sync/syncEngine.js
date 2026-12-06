@@ -58,10 +58,11 @@ class KiranaSyncEngine {
 
     await this.connectWebSocket();
 
+    const intervalMs = settings.syncMode === 'supabase' ? 5000 : 15000;
     this.pollTimer = setInterval(() => {
       void this.refreshPendingCount();
       void this.syncNow();
-    }, 15000);
+    }, intervalMs);
   }
 
   stop() {
@@ -177,7 +178,15 @@ class KiranaSyncEngine {
     const currentSettings = await ensureShopSettings();
     await db.transaction(
       'rw',
-      [db.products, db.bills, db.customers, db.khataPayments, db.pendingPayments, db.settings],
+      [
+        db.products,
+        db.bills,
+        db.customers,
+        db.khataPayments,
+        db.pendingPayments,
+        db.expenses,
+        db.settings
+      ],
       async () => {
         for (const prod of bundle.products ?? []) {
           const local = await db.products.get(prod.id);
@@ -214,6 +223,13 @@ class KiranaSyncEngine {
           }
         }
 
+        for (const exp of bundle.expenses ?? []) {
+          const local = await db.expenses.get(exp.id);
+          if (!local || exp.updatedAt >= local.updatedAt) {
+            await db.expenses.put(exp);
+          }
+        }
+
         if (bundle.settings) {
           const profile = bundle.settings;
           const isOldDefault = profile.shopName === 'Sri Lakshmi Kirana Store';
@@ -229,6 +245,7 @@ class KiranaSyncEngine {
             upiPayeeName: isOldDefault
               ? currentSettings.upiPayeeName
               : profile.upiPayeeName || currentSettings.upiPayeeName,
+            ownerPin: profile.ownerPin ?? currentSettings.ownerPin,
             lastSyncedAt: bundle.serverTime
           });
         } else {
@@ -380,6 +397,13 @@ class KiranaSyncEngine {
           headers,
           body: JSON.stringify({ shop_code: shopCode, id: pp.id, data: pp, updated_at: pp.updatedAt })
         });
+      } else if (mut.entityType === 'expense') {
+        const ex = mut.payload;
+        await fetch(`${sbUrl}/rest/v1/kirana_expenses`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ shop_code: shopCode, id: ex.id, data: ex, updated_at: ex.updatedAt })
+        });
       } else if (mut.entityType === 'customer') {
         const c = mut.payload;
         await fetch(`${sbUrl}/rest/v1/kirana_customers`, {
@@ -407,24 +431,26 @@ class KiranaSyncEngine {
     }
 
     const since = fullPull || settings.lastSyncedAt === 0 ? 0 : Math.max(0, settings.lastSyncedAt - 2000);
-    const [pRes, bRes, cRes, kRes, ppRes] = await Promise.all([
+    const [pRes, bRes, cRes, kRes, ppRes, eRes] = await Promise.all([
       fetch(`${sbUrl}/rest/v1/kirana_products?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers }),
       fetch(`${sbUrl}/rest/v1/kirana_bills?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers }),
       fetch(`${sbUrl}/rest/v1/kirana_customers?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers }),
       fetch(`${sbUrl}/rest/v1/kirana_khata_payments?shop_code=eq.${encodeURIComponent(shopCode)}&created_at=gte.${since}&select=data`, { headers }),
-      fetch(`${sbUrl}/rest/v1/kirana_pending_payments?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers })
+      fetch(`${sbUrl}/rest/v1/kirana_pending_payments?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers }),
+      fetch(`${sbUrl}/rest/v1/kirana_expenses?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers })
     ]);
 
-    if (!pRes.ok || !bRes.ok || !cRes.ok || !kRes.ok || !ppRes.ok) {
-      throw new Error('Supabase pull failed');
+    if (!pRes.ok || !bRes.ok || !cRes.ok || !kRes.ok || !ppRes.ok || !eRes.ok) {
+      throw new Error('Supabase pull failed (check URL, Key & schema.sql tables)');
     }
 
-    const [pRows, bRows, cRows, kRows, ppRows] = await Promise.all([
+    const [pRows, bRows, cRows, kRows, ppRows, eRows] = await Promise.all([
       pRes.json(),
       bRes.json(),
       cRes.json(),
       kRes.json(),
-      ppRes.json()
+      ppRes.json(),
+      eRes.json()
     ]);
 
     await this.applyRemoteBundle({
@@ -434,8 +460,45 @@ class KiranaSyncEngine {
       customers: cRows.map((r) => r.data),
       khataPayments: kRows.map((r) => r.data),
       pendingPayments: ppRows.map((r) => r.data),
+      expenses: eRows.map((r) => r.data),
       settings: null
     });
+  }
+
+  async testConnection(settings) {
+    if (settings.syncMode === 'offline') {
+      return { ok: true, message: 'Offline Device Only mode active.' };
+    }
+    if (settings.syncMode === 'supabase') {
+      const sbUrl = settings.supabaseUrl?.trim().replace(/\/+$/, '');
+      const sbKey = settings.supabaseAnonKey?.trim();
+      if (!sbUrl || !sbKey) {
+        return { ok: false, message: 'Enter Supabase Project URL and Anon Key first.' };
+      }
+      const res = await fetch(`${sbUrl}/rest/v1/kirana_products?select=id&limit=1`, {
+        headers: { apikey: sbKey, Authorization: `Bearer ${sbKey}` }
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          message: `Supabase error (${res.status}): Make sure supabase/schema.sql has been run.`
+        };
+      }
+      return { ok: true, message: 'Supabase Cloud connected & tables verified!' };
+    }
+    const base = this.resolveHttpBase(settings);
+    const res = await fetch(`${base}/api/health`);
+    if (!res.ok) {
+      return { ok: false, message: `Server unreachable (${res.status})` };
+    }
+    const json = await res.json().catch(() => null);
+    if (!json?.ok) {
+      return {
+        ok: false,
+        message: 'Built-in sync API not found here (if on Vercel, switch Sync Backend to Supabase Cloud).'
+      };
+    }
+    return { ok: true, message: 'Built-in Sync Server connected!' };
   }
 }
 

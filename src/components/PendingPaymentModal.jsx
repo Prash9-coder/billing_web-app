@@ -10,6 +10,7 @@ import {
   Unlock,
   X
 } from 'lucide-react';
+import { deliverWhatsAppMessage } from '../sync/whatsapp.js';
 import {
   buildUpiPaymentUri,
   formatRupees,
@@ -30,11 +31,15 @@ export function PendingPaymentModal({
   const [saving, setSaving] = useState(false);
   const [completedBill, setCompletedBill] = useState(null);
   const [whatsappPhone, setWhatsappPhone] = useState('');
+  const [waStatus, setWaStatus] = useState(null);
+  const [waSending, setWaSending] = useState(false);
 
   useEffect(() => {
     setConfirmed(false);
     setSaving(false);
     setCompletedBill(null);
+    setWaStatus(null);
+    setWaSending(false);
     setWhatsappPhone(pending?.customerPhone ?? '');
   }, [pending?.id, pending?.customerPhone]);
 
@@ -77,14 +82,32 @@ export function PendingPaymentModal({
     }
   };
 
-  const handleWhatsAppShare = () => {
-    if (!completedBill) return;
-    const msg = encodeURIComponent(formatWhatsAppBillText(completedBill, settings));
-    const cleanPhone = whatsappPhone.replace(/\D/g, '');
-    const url = cleanPhone
-      ? `https://wa.me/${cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone}?text=${msg}`
-      : `https://wa.me/?text=${msg}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const handleWhatsAppShare = async () => {
+    if (!completedBill || waSending) return;
+    setWaSending(true);
+    setWaStatus(null);
+    try {
+      const res = await deliverWhatsAppMessage({
+        phone: whatsappPhone,
+        message: formatWhatsAppBillText(completedBill, settings),
+        settings,
+        billNumber: completedBill.billNumber,
+        total: completedBill.total
+      });
+      setWaStatus(
+        res.ok
+          ? {
+              ok: true,
+              text:
+                res.method === 'api'
+                  ? `Sent directly to ${res.to}!`
+                  : 'Opened WhatsApp with receipt.'
+            }
+          : { ok: false, text: res.error }
+      );
+    } finally {
+      setWaSending(false);
+    }
   };
 
   return (
@@ -121,22 +144,30 @@ export function PendingPaymentModal({
                 Bill #{completedBill.billNumber} • Verified Paid
               </p>
             </div>
-            <div className="flex gap-2">
-              <input
-                type="tel"
-                value={whatsappPhone}
-                onChange={(e) => setWhatsappPhone(e.target.value)}
-                placeholder="WhatsApp mobile (optional)"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-              <button
-                type="button"
-                onClick={handleWhatsAppShare}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white"
-              >
-                <MessageCircle className="h-4 w-4" />
-                {t.shareWhatsapp}
-              </button>
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                <input
+                  type="tel"
+                  value={whatsappPhone}
+                  onChange={(e) => setWhatsappPhone(e.target.value)}
+                  placeholder="WhatsApp mobile (10 digits)"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={waSending}
+                  onClick={handleWhatsAppShare}
+                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  {waSending ? 'Sending...' : t.shareWhatsapp}
+                </button>
+              </div>
+              {waStatus && (
+                <p className={`text-xs font-bold ${waStatus.ok ? 'text-emerald-700' : 'text-rose-600'}`}>
+                  {waStatus.text}
+                </p>
+              )}
             </div>
             <button
               type="button"

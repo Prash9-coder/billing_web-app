@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { Lock, X } from 'lucide-react';
 import { NavShell } from './components/NavShell.jsx';
 import { db, ensureShopSettings, saveSettingsLocal } from './db/localDb.js';
 import { TRANSLATIONS } from './i18n/translations.js';
@@ -29,6 +30,11 @@ export function App() {
     pendingCount: 0,
     lastSyncedAt: 0
   });
+  const [pinSessionUnlocked, setPinSessionUnlocked] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState(false);
+  const [pendingTabAfterUnlock, setPendingTabAfterUnlock] = useState(null);
 
   useEffect(() => {
     void ensureShopSettings().then(() => syncEngine.start());
@@ -79,13 +85,32 @@ export function App() {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-700 text-xl font-black text-white">
             ₹
           </div>
-          <p className="mt-3 text-sm font-bold text-slate-600">Loading KiranaBill POS...</p>
+          <p className="mt-3 text-sm font-bold text-slate-600">Loading Kalyani Kirana POS...</p>
         </div>
       </div>
     );
   }
 
   const t = TRANSLATIONS[settings.language];
+  const hasPin = Boolean(settings.ownerPin && settings.ownerPin.length === 4);
+  const ownerUnlocked = !hasPin || (!settings.staffMode && !pinModalOpen) || pinSessionUnlocked;
+
+  const navigateTab = (tab) => {
+    if (tab === 'settings' && hasPin && !ownerUnlocked) {
+      setPendingTabAfterUnlock('settings');
+      setPinInput('');
+      setPinError(false);
+      setPinModalOpen(true);
+      return;
+    }
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      const targetPath = tab === 'download' ? '/download' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.replaceState(null, '', targetPath + window.location.search);
+      }
+    }
+  };
 
   const handleToggleLanguage = async () => {
     const next = {
@@ -105,42 +130,132 @@ export function App() {
     }
   };
 
+  const handleToggleOwnerLock = () => {
+    if (ownerUnlocked) {
+      setPinSessionUnlocked(false);
+      if (!settings.staffMode) {
+        void saveSettingsLocal({ ...settings, staffMode: true }, false);
+      }
+      if (activeTab === 'settings') setActiveTab('pos');
+    } else {
+      setPinInput('');
+      setPinError(false);
+      setPinModalOpen(true);
+    }
+  };
+
+  const handlePinSubmit = (e) => {
+    e.preventDefault();
+    if (pinInput === settings.ownerPin) {
+      setPinSessionUnlocked(true);
+      setPinModalOpen(false);
+      setPinInput('');
+      setPinError(false);
+      if (pendingTabAfterUnlock) {
+        setActiveTab(pendingTabAfterUnlock);
+        setPendingTabAfterUnlock(null);
+      }
+    } else {
+      setPinError(true);
+    }
+  };
+
   return (
-    <NavShell
-      activeTab={activeTab}
-      onSelectTab={(tab) => {
-        setActiveTab(tab);
-        if (typeof window !== 'undefined') {
-          const targetPath = tab === 'download' ? '/download' : '/';
-          if (window.location.pathname !== targetPath) {
-            window.history.replaceState(null, '', targetPath + window.location.search);
-          }
-        }
-      }}
-      settings={settings}
-      onToggleLanguage={handleToggleLanguage}
-      syncStatus={syncStatus}
-      t={t}
-      showInstallBanner={!isInstalled}
-      onGoToDownload={() => setActiveTab('download')}
-    >
-      {activeTab === 'pos' && <PosPage settings={settings} t={t} />}
-      {activeTab === 'catalog' && <CatalogPage settings={settings} t={t} />}
-      {activeTab === 'khata' && <KhataPage settings={settings} t={t} />}
-      {activeTab === 'reports' && <ReportsPage settings={settings} t={t} />}
-      {activeTab === 'download' && (
-        <DownloadAppPage
-          settings={settings}
-          t={t}
-          installPrompt={installPrompt}
-          isInstalled={isInstalled}
-          onTriggerInstall={handleTriggerInstall}
-        />
+    <>
+      <NavShell
+        activeTab={activeTab}
+        onSelectTab={navigateTab}
+        settings={settings}
+        onToggleLanguage={handleToggleLanguage}
+        syncStatus={syncStatus}
+        t={t}
+        showInstallBanner={!isInstalled}
+        onGoToDownload={() => navigateTab('download')}
+        ownerUnlocked={ownerUnlocked}
+        onToggleOwnerLock={handleToggleOwnerLock}
+      >
+        {activeTab === 'pos' && (
+          <PosPage settings={settings} t={t} ownerUnlocked={ownerUnlocked} />
+        )}
+        {activeTab === 'catalog' && (
+          <CatalogPage settings={settings} t={t} ownerUnlocked={ownerUnlocked} />
+        )}
+        {activeTab === 'khata' && <KhataPage settings={settings} t={t} />}
+        {activeTab === 'reports' && (
+          <ReportsPage
+            settings={settings}
+            t={t}
+            ownerUnlocked={ownerUnlocked}
+            onRequestUnlock={() => {
+              setPinInput('');
+              setPinError(false);
+              setPinModalOpen(true);
+            }}
+          />
+        )}
+        {activeTab === 'download' && (
+          <DownloadAppPage
+            settings={settings}
+            t={t}
+            installPrompt={installPrompt}
+            isInstalled={isInstalled}
+            onTriggerInstall={handleTriggerInstall}
+          />
+        )}
+        {activeTab === 'settings' && (
+          <SettingsPage settings={settings} syncStatus={syncStatus} t={t} />
+        )}
+      </NavShell>
+
+      {pinModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-xs">
+          <form
+            onSubmit={handlePinSubmit}
+            className="w-full max-w-xs space-y-4 rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-teal-700">
+                <Lock className="h-5 w-5" />
+                <h3 className="font-extrabold text-slate-900">{t.ownerLockedMsg}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPinModalOpen(false);
+                  setPendingTabAfterUnlock(null);
+                }}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              autoFocus
+              required
+              value={pinInput}
+              onChange={(e) => {
+                setPinInput(e.target.value.replace(/\D/g, ''));
+                setPinError(false);
+              }}
+              placeholder="Enter 4-digit Owner PIN"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-center font-mono text-xl font-bold tracking-[0.5em]"
+            />
+            {pinError && (
+              <p className="text-center text-xs font-bold text-rose-600">Incorrect PIN</p>
+            )}
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-teal-700 py-3 text-sm font-extrabold text-white hover:bg-teal-800"
+            >
+              {t.unlockOwner}
+            </button>
+          </form>
+        </div>
       )}
-      {activeTab === 'settings' && (
-        <SettingsPage settings={settings} syncStatus={syncStatus} t={t} />
-      )}
-    </NavShell>
+    </>
   );
 }
 

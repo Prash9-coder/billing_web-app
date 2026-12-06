@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, IndianRupee, MessageCircle, Plus, Search, User } from 'lucide-react';
 import { db, recordKhataPaymentLocal, saveCustomerLocal } from '../db/localDb.js';
 import { syncEngine } from '../sync/syncEngine.js';
+import { deliverWhatsAppMessage } from '../sync/whatsapp.js';
 import { formatRupees, formatWhatsAppKhataReminder, generateId } from '../utils/billing.js';
 
 export function KhataPage({ settings, t }) {
@@ -21,6 +22,7 @@ export function KhataPage({ settings, t }) {
   const [payingCustomer, setPayingCustomer] = useState(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMode, setPayMode] = useState('cash');
+  const [waFeedback, setWaFeedback] = useState(null);
 
   const activeCustomers = useMemo(
     () =>
@@ -79,13 +81,18 @@ export function KhataPage({ settings, t }) {
     setPayAmount('');
   };
 
-  const sendReminder = (cust) => {
-    const msg = encodeURIComponent(formatWhatsAppKhataReminder(cust, settings));
-    const cleanPhone = cust.phone.replace(/\D/g, '');
-    const url = cleanPhone
-      ? `https://wa.me/${cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone}?text=${msg}`
-      : `https://wa.me/?text=${msg}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const sendReminder = async (cust) => {
+    const res = await deliverWhatsAppMessage({
+      phone: cust.phone,
+      message: formatWhatsAppKhataReminder(cust, settings),
+      settings
+    });
+    if (res.method === 'api' || !res.ok) {
+      setWaFeedback(
+        res.ok ? `Reminder sent directly to ${cust.name} (${res.to})!` : res.error
+      );
+      setTimeout(() => setWaFeedback(null), 3500);
+    }
   };
 
   return (
@@ -155,6 +162,12 @@ export function KhataPage({ settings, t }) {
           className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none"
         />
       </div>
+
+      {waFeedback && (
+        <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-xs font-bold text-teal-900">
+          {waFeedback}
+        </div>
+      )}
 
       <div className="space-y-2.5">
         {filtered.map((cust) => (

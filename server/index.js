@@ -7,6 +7,7 @@ import cors from 'cors';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { KiranaSyncStore, normalizeShopCode } from './db.js';
+import { dispatchWhatsAppPayload } from './whatsappHandler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, '..');
@@ -59,6 +60,18 @@ export function createKiranaServer(options = {}) {
     });
   });
 
+  app.post('/api/whatsapp/send', async (req, res) => {
+    try {
+      const result = await dispatchWhatsAppPayload(req.body);
+      res.status(result.status).json(result.json);
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'WhatsApp send failed'
+      });
+    }
+  });
+
   app.get('/api/sync/:shopCode', (req, res) => {
     const sinceParam = Number(req.query.since ?? 0);
     const since = Number.isFinite(sinceParam) && sinceParam > 0 ? sinceParam : 0;
@@ -80,6 +93,7 @@ export function createKiranaServer(options = {}) {
       result.changed.customers.length > 0 ||
       result.changed.khataPayments.length > 0 ||
       result.changed.pendingPayments.length > 0 ||
+      result.changed.expenses.length > 0 ||
       result.changed.settings !== null;
 
     if (hasChanges) {

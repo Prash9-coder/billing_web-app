@@ -90,7 +90,16 @@ export const TRANSLATIONS = {
     waitingPayments: 'Waiting for Payment',
     enterShopUpiInline: 'Enter Shop UPI ID first to generate QR',
     saveUpiAndShowQr: 'Save UPI ID & Show QR',
-    lockedUntilPaid: 'Confirm Payment Received to Unlock Bill'
+    lockedUntilPaid: 'Confirm Payment Received to Unlock Bill',
+    expiringSoon: 'Expiring Soon',
+    youSaved: 'You Saved',
+    voiceSearch: 'Voice Add',
+    listening: 'Listening...',
+    expensesTab: 'Kharchu (Expenses)',
+    gallaTab: 'Galla Tally',
+    rangeTab: 'Monthly / Range',
+    ownerLockedMsg: 'Owner PIN Required',
+    unlockOwner: 'Unlock with PIN'
   },
   te: {
     appName: 'కిరాణా బిల్ (KiranaBill)',
@@ -183,6 +192,15 @@ export const TRANSLATIONS = {
     waitingPayments: 'పేమెంట్ కోసం వేచి ఉన్న బిల్లులు',
     enterShopUpiInline: 'QR కోసం ముందు మీ షాప్ UPI ID నమోదు చేయండి',
     saveUpiAndShowQr: 'UPI ID సేవ్ చేసి QR చూపించు',
-    lockedUntilPaid: 'డబ్బులు అందినట్టు టిక్ చేస్తేనే బిల్ తయారవుతుంది'
+    lockedUntilPaid: 'డబ్బులు అందినట్టు టిక్ చేస్తేనే బిల్ తయారవుతుంది',
+    expiringSoon: 'గడువు దగ్గర',
+    youSaved: 'మీ ఆదా',
+    voiceSearch: 'వాయిస్ యాడ్',
+    listening: 'వింటున్నాను...',
+    expensesTab: 'ఖర్చులు (Kharchu)',
+    gallaTab: 'గల్లా లెక్క',
+    rangeTab: 'నెలవారీ రిపోర్ట్',
+    ownerLockedMsg: 'యజమాని PIN అవసరం',
+    unlockOwner: 'PIN తో అన్‌లాక్ చేయి'
   }
 };

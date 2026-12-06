@@ -14,6 +14,7 @@ import {
   UserPlus,
   X
 } from 'lucide-react';
+import { deliverWhatsAppMessage } from '../sync/whatsapp.js';
 import {
   buildUpiPaymentUri,
   calculateChange,
@@ -32,6 +33,7 @@ export function CheckoutModal({
   subtotal,
   discount,
   total,
+  totalSavings = 0,
   customers,
   settings,
   t,
@@ -53,6 +55,8 @@ export function CheckoutModal({
   const [newCustName, setNewCustName] = useState('');
   const [newCustPhone, setNewCustPhone] = useState('');
   const [whatsappPhone, setWhatsappPhone] = useState('');
+  const [waStatus, setWaStatus] = useState(null);
+  const [waSending, setWaSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [completedBill, setCompletedBill] = useState(null);
   const [billNum, setBillNum] = useState(() => generateBillNumber(settings.deviceName));
@@ -67,6 +71,8 @@ export function CheckoutModal({
       setSelectedCustomerId('');
       setShowNewCustomer(false);
       setWhatsappPhone('');
+      setWaStatus(null);
+      setWaSending(false);
       setCompletedBill(null);
       setBillNum(generateBillNumber(settings.deviceName));
     }
@@ -184,6 +190,7 @@ export function CheckoutModal({
         subtotal,
         discount,
         total,
+        totalSavings,
         paymentMode: mode,
         cashPaid: mode === 'cash' ? total : mode === 'split' ? splitCashNum : 0,
         upiPaid: mode === 'upi' ? total : mode === 'split' ? splitUpiRemaining : 0,
@@ -206,14 +213,31 @@ export function CheckoutModal({
     }
   };
 
-  const handleWhatsAppShare = () => {
-    if (!completedBill) return;
-    const msg = encodeURIComponent(formatWhatsAppBillText(completedBill, settings));
-    const cleanPhone = whatsappPhone.replace(/\D/g, '');
-    const url = cleanPhone
-      ? `https://wa.me/${cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone}?text=${msg}`
-      : `https://wa.me/?text=${msg}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const handleWhatsAppShare = async () => {
+    if (!completedBill || waSending) return;
+    setWaSending(true);
+    setWaStatus(null);
+    try {
+      const text = formatWhatsAppBillText(completedBill, settings);
+      const res = await deliverWhatsAppMessage({
+        phone: whatsappPhone,
+        message: text,
+        settings,
+        billNumber: completedBill.billNumber,
+        total: completedBill.total
+      });
+      if (res.ok) {
+        setWaStatus(
+          res.method === 'api'
+            ? { ok: true, text: `Sent directly to ${res.to} without opening WhatsApp!` }
+            : { ok: true, text: 'Opened WhatsApp with receipt.' }
+        );
+      } else {
+        setWaStatus({ ok: false, text: res.error });
+      }
+    } finally {
+      setWaSending(false);
+    }
   };
 
   return (
@@ -254,29 +278,44 @@ export function CheckoutModal({
                   {t.changeToReturn}: {formatRupees(completedBill.changeReturned)}
                 </p>
               )}
+              {(completedBill.totalSavings || 0) > 0 && (
+                <p className="mt-2 ml-2 inline-block rounded-xl bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                  {t.youSaved}: {formatRupees(completedBill.totalSavings)}
+                </p>
+              )}
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left">
               <label className="block text-xs font-semibold text-slate-600">
-                Customer WhatsApp Number (optional)
+                Customer WhatsApp Number {settings.whatsappMode !== 'link' ? '*' : '(optional)'}
               </label>
               <div className="mt-1.5 flex gap-2">
                 <input
                   type="tel"
                   value={whatsappPhone}
                   onChange={(e) => setWhatsappPhone(e.target.value)}
-                  placeholder="10-digit mobile or leave empty"
+                  placeholder="10-digit mobile number"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
                 />
                 <button
                   type="button"
+                  disabled={waSending}
                   onClick={handleWhatsAppShare}
-                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700"
+                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
                 >
                   <MessageCircle className="h-4 w-4" />
-                  {t.shareWhatsapp}
+                  {waSending ? 'Sending...' : t.shareWhatsapp}
                 </button>
               </div>
+              {waStatus && (
+                <p
+                  className={`mt-2 text-xs font-bold ${
+                    waStatus.ok ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {waStatus.text}
+                </p>
+              )}
             </div>
 
             <button
