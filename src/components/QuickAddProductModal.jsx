@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
-import { PackagePlus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Mic, MicOff, PackagePlus, X } from 'lucide-react';
+import { hasTeluguScript, resolveBilingualProductNames } from '../utils/bilingualNames.js';
 import { generateId } from '../utils/billing.js';
+import { startVoiceDictation, subscribeVoiceState } from '../utils/voice.js';
 import { VoiceInput } from './VoiceInput.jsx';
 
 const UNITS = ['pcs', 'pkt', 'kg', 'g', 'L', 'ml'];
@@ -41,12 +43,24 @@ export function QuickAddProductModal({
   const [isLoose, setIsLoose] = useState(false);
   const [aliases, setAliases] = useState('');
   const [saving, setSaving] = useState(false);
+  const [teVoiceListening, setTeVoiceListening] = useState(false);
+  const lastAutoPairRef = useRef({ en: '', te: '' });
+
+  useEffect(() => {
+    return subscribeVoiceState((s) => {
+      setTeVoiceListening(s.activeId === 'quick-add-telugu-dual' && s.status === 'listening');
+    });
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     if (initialProduct) {
       setName(initialProduct.name);
       setNameTe(initialProduct.nameTe ?? '');
+      lastAutoPairRef.current = {
+        en: initialProduct.name ?? '',
+        te: initialProduct.nameTe ?? ''
+      };
       setBarcode(initialProduct.barcode ?? '');
       setCategory(initialProduct.category || 'General');
       setPrice(String(initialProduct.price));
@@ -63,6 +77,7 @@ export function QuickAddProductModal({
     } else {
       setName('');
       setNameTe('');
+      lastAutoPairRef.current = { en: '', te: '' };
       setBarcode(initialBarcode ?? '');
       setCategory('General');
       setPrice('');
@@ -78,6 +93,52 @@ export function QuickAddProductModal({
       setAliases('');
     }
   }, [open, initialBarcode, initialProduct]);
+
+  const handleNameChange = (val) => {
+    if (hasTeluguScript(val)) {
+      const pair = resolveBilingualProductNames(val);
+      setName(pair.nameEn);
+      setNameTe(pair.nameTe);
+      lastAutoPairRef.current = { en: pair.nameEn, te: pair.nameTe };
+      return;
+    }
+    setName(val);
+    if (!nameTe || nameTe === lastAutoPairRef.current.te) {
+      const pair = resolveBilingualProductNames(val);
+      setNameTe(pair.nameTe);
+      lastAutoPairRef.current = { en: val, te: pair.nameTe };
+    }
+  };
+
+  const handleNameTeChange = (val) => {
+    setNameTe(val);
+    if (!name || name === lastAutoPairRef.current.en) {
+      const pair = resolveBilingualProductNames(val);
+      setName(pair.nameEn);
+      lastAutoPairRef.current = { en: pair.nameEn, te: val };
+    }
+  };
+
+  const applyBilingualVoice = (spokenText) => {
+    const pair = resolveBilingualProductNames(spokenText);
+    setName(pair.nameEn);
+    setNameTe(pair.nameTe);
+    lastAutoPairRef.current = { en: pair.nameEn, te: pair.nameTe };
+  };
+
+  const handleSpeakTeluguDual = () => {
+    startVoiceDictation({
+      id: 'quick-add-telugu-dual',
+      lang: 'te-IN',
+      label: 'Product Name (తెలుగు -> EN & తె)',
+      onInterim: (spoken) => {
+        applyBilingualVoice(spoken);
+      },
+      onFinal: (spoken) => {
+        applyBilingualVoice(spoken);
+      }
+    });
+  };
 
   if (!open) return null;
 
@@ -139,18 +200,40 @@ export function QuickAddProductModal({
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Item Name *
-            </label>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Item Name *{' '}
+                <span className="font-semibold normal-case text-teal-700">
+                  (Speak EN or తెలుగు — fills both!)
+                </span>
+              </label>
+              <button
+                type="button"
+                onClick={handleSpeakTeluguDual}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  teVoiceListening
+                    ? 'animate-pulse bg-rose-600 text-white shadow-xs'
+                    : 'border border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                }`}
+              >
+                {teVoiceListening ? (
+                  <MicOff className="h-3 w-3" />
+                ) : (
+                  <Mic className="h-3 w-3" />
+                )}
+                <span>{teVoiceListening ? 'Listening తెలుగు...' : 'తెలుగులో చెప్పు'}</span>
+              </button>
+            </div>
             <VoiceInput
               type="text"
               voiceKind="title"
-              voiceLabel="Item Name"
+              voiceLabel="Item Name (Auto EN & తెలుగు)"
               required
               autoFocus
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Good Day Cashew 100g"
+              onChange={(e) => handleNameChange(e.target.value)}
+              onVoiceValue={applyBilingualVoice}
+              placeholder="e.g. Good Day Cashew 100g or Sugar 1kg"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:border-teal-600 focus:outline-none"
             />
           </div>
@@ -163,10 +246,11 @@ export function QuickAddProductModal({
               <VoiceInput
                 type="text"
                 voiceKind="telugu"
-                voiceLabel="Telugu Name"
+                voiceLabel="Telugu Name (Auto EN & తెలుగు)"
                 value={nameTe}
-                onChange={(e) => setNameTe(e.target.value)}
-                placeholder="e.g. బిస్కెట్"
+                onChange={(e) => handleNameTeChange(e.target.value)}
+                onVoiceValue={applyBilingualVoice}
+                placeholder="Auto-fills or speak తెలుగు..."
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
               />
             </div>

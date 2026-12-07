@@ -22,6 +22,11 @@ import {
   parseSpokenDigits,
   parseSpokenNumber
 } from '../src/utils/voice.js';
+import {
+  resolveBilingualProductNames,
+  translateEnglishToTelugu,
+  translateTeluguToEnglish
+} from '../src/utils/bilingualNames.js';
 
 test('billing math, UPI URI, WhatsApp text, and CSV round-trip', () => {
   const totals = computeCartTotals(
@@ -568,4 +573,28 @@ test('Voice field normalizers parse spoken product titles, numbers, digits, alia
     normalizeSpokenForField('chawal comma rice', 'aliases', 'biyyam'),
     'biyyam, chawal, rice'
   );
+});
+
+test('Bilingual EN <-> Telugu mapper fills both product names from either language', () => {
+  const fromEn = resolveBilingualProductNames('Good Day Cashew 100g');
+  assert.equal(fromEn.nameEn, 'Good Day Cashew 100g');
+  assert.equal(fromEn.nameTe, 'గుడ్ డే జీడిపప్పు 100g');
+
+  const fromTe = resolveBilingualProductNames('కంది పప్పు');
+  assert.equal(fromTe.nameEn, 'Toor Dal (Kandi Pappu)');
+  assert.equal(fromTe.nameTe, 'కంది పప్పు');
+
+  const fromTeMix = resolveBilingualProductNames('గుడ్ డే బిస్కెట్');
+  assert.equal(fromTeMix.nameEn, 'Good Day Biscuit');
+  assert.equal(fromTeMix.nameTe, 'గుడ్ డే బిస్కెట్');
+
+  const fromRomanTe = resolveBilingualProductNames('biyyam');
+  assert.equal(fromRomanTe.nameEn, 'Rice (Biyyam)');
+  assert.equal(fromRomanTe.nameTe, 'బియ్యం');
+
+  // Phonetic fallback for unknown words in either script
+  const unknownEn = translateEnglishToTelugu('Kalyani Gold');
+  assert.ok(/[\u0C00-\u0C7F]/.test(unknownEn));
+  const unknownTe = translateTeluguToEnglish('కల్యాణి');
+  assert.equal(unknownTe, 'Kalyani');
 });
