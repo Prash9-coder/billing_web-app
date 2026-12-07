@@ -17,6 +17,11 @@ import {
   parseVoiceItemQuery,
   productsToCsv
 } from '../src/utils/billing.js';
+import {
+  normalizeSpokenForField,
+  parseSpokenDigits,
+  parseSpokenNumber
+} from '../src/utils/voice.js';
 
 test('billing math, UPI URI, WhatsApp text, and CSV round-trip', () => {
   const totals = computeCartTotals(
@@ -541,4 +546,26 @@ test('Khata WhatsApp itemized bill, full statement reminder, and payment receipt
   assert.ok(payReceipt.includes('UPI ID for remaining balance: kalyani@upi'));
   assert.ok(!payReceipt.includes('•'));
   assert.ok(!/\p{Extended_Pictographic}/u.test(payReceipt));
+});
+
+test('Voice field normalizers parse spoken product titles, numbers, digits, aliases, and UPI IDs', () => {
+  assert.equal(normalizeSpokenForField('good day cashew 100g', 'title'), 'Good Day Cashew 100g');
+  assert.equal(normalizeSpokenForField('sona masoori rice 2 kg', 'title'), 'Sona Masoori Rice 2 kg');
+  assert.equal(normalizeSpokenForField('బిస్కెట్', 'telugu'), 'బిస్కెట్');
+
+  assert.equal(parseSpokenNumber('twenty five rupees'), '25');
+  assert.equal(parseSpokenNumber('two fifty'), '250');
+  assert.equal(parseSpokenNumber('one hundred and twenty'), '120');
+  assert.equal(parseSpokenNumber('two point five'), '2.5');
+  assert.equal(parseSpokenNumber('half'), '0.5');
+  assert.equal(parseSpokenNumber('₹195 only'), '195');
+
+  assert.equal(parseSpokenDigits('nine eight seven six 543210'), '9876543210');
+  assert.equal(parseSpokenDigits('890 1058 851 124'), '8901058851124');
+
+  assert.equal(normalizeSpokenForField('9848012345 at ybl', 'upi'), '9848012345@ybl');
+  assert.equal(
+    normalizeSpokenForField('chawal comma rice', 'aliases', 'biyyam'),
+    'biyyam, chawal, rice'
+  );
 });

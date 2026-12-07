@@ -17,6 +17,7 @@ import {
   formatWhatsAppBillText,
   generateId
 } from '../utils/billing.js';
+import { VoiceInput } from './VoiceInput.jsx';
 
 export function PendingPaymentModal({
   pending,
@@ -150,8 +151,11 @@ export function PendingPaymentModal({
             </div>
             <div className="space-y-2">
               <div className="flex gap-2">
-                <input
+                <VoiceInput
+                  wrapperClassName="flex-1"
                   type="tel"
+                  voiceKind="digits"
+                  voiceLabel="WhatsApp Mobile"
                   value={whatsappPhone}
                   onChange={(e) => setWhatsappPhone(e.target.value)}
                   placeholder="WhatsApp mobile (10 digits)"

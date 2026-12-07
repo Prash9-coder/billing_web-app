@@ -13,6 +13,7 @@ import {
   Smartphone,
   Wifi
 } from 'lucide-react';
+import { VoiceInput } from '../components/VoiceInput.jsx';
 
 export function DownloadAppPage({
   settings,
@@ -194,8 +195,10 @@ export function DownloadAppPage({
               <Globe className="h-3.5 w-3.5 text-teal-700" />
               Website URL for Phone QR (replace localhost with your live https:// URL)
             </label>
-            <input
+            <VoiceInput
               type="url"
+              voiceKind="url"
+              voiceLabel="Public Website URL"
               value={customPublicUrl}
               onChange={(e) => setCustomPublicUrl(e.target.value)}
               placeholder="https://your-shop-app.onrender.com"

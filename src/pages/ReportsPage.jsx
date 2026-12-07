@@ -17,6 +17,7 @@ import {
   TrendingUp,
   Wallet
 } from 'lucide-react';
+import { VoiceInput } from '../components/VoiceInput.jsx';
 import {
   db,
   deleteExpenseLocal,
@@ -523,13 +524,16 @@ export function ReportsPage({ settings, t, ownerUnlocked = true, onRequestUnlock
               Add Shop Expense / Wholesale Payout (Kharchu)
             </h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-              <input
+              <VoiceInput
+                wrapperClassName="sm:col-span-2"
                 type="text"
+                voiceKind="title"
+                voiceLabel="Expense Description"
                 required
                 value={expTitle}
                 onChange={(e) => setExpTitle(e.target.value)}
                 placeholder="e.g. Milk Van / Rice Wholesale *"
-                className="rounded-xl border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
               <select
                 value={expCategory}
@@ -542,15 +546,18 @@ export function ReportsPage({ settings, t, ownerUnlocked = true, onRequestUnlock
                   </option>
                 ))}
               </select>
-              <input
+              <VoiceInput
                 type="number"
+                voiceKind="number"
+                voiceLabel="Expense Amount"
+                compact
                 step="0.01"
                 min="1"
                 required
                 value={expAmount}
                 onChange={(e) => setExpAmount(e.target.value)}
                 placeholder="Amount (₹) *"
-                className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold"
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -640,8 +647,10 @@ export function ReportsPage({ settings, t, ownerUnlocked = true, onRequestUnlock
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 Morning Opening Cash Float (₹)
               </label>
-              <input
+              <VoiceInput
                 type="number"
+                voiceKind="number"
+                voiceLabel="Opening Cash Float"
                 min="0"
                 value={openingCashInput}
                 onChange={(e) => setOpeningCashInput(e.target.value)}
@@ -679,25 +688,33 @@ export function ReportsPage({ settings, t, ownerUnlocked = true, onRequestUnlock
               {NOTE_DENOMS.map((denom) => (
                 <div key={denom} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
                   <label className="block text-xs font-bold text-slate-600">₹{denom} notes</label>
-                  <input
+                  <VoiceInput
+                    wrapperClassName="mt-1"
                     type="number"
+                    voiceKind="number"
+                    voiceLabel={`₹${denom} note count`}
+                    compact
                     min="0"
                     value={noteCounts[denom]}
                     onChange={(e) => setNoteCounts({ ...noteCounts, [denom]: e.target.value })}
                     placeholder="0"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-bold"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-bold"
                   />
                 </div>
               ))}
               <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:col-span-3">
                 <label className="block text-xs font-bold text-slate-600">Coins / Loose (₹)</label>
-                <input
+                <VoiceInput
+                  wrapperClassName="mt-1"
                   type="number"
+                  voiceKind="number"
+                  voiceLabel="Coins Amount"
+                  compact
                   min="0"
                   value={coinsInput}
                   onChange={(e) => setCoinsInput(e.target.value)}
                   placeholder="0"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-bold"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-bold"
                 />
               </div>
             </div>

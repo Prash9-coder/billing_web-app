@@ -25,6 +25,7 @@ import {
   generateShopCode,
   WHATSAPP_TEMPLATE_STYLES
 } from '../utils/billing.js';
+import { VoiceInput } from '../components/VoiceInput.jsx';
 
 export function SettingsPage({ settings, syncStatus, t }) {
   const [form, setForm] = useState(settings);
@@ -128,8 +129,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 Shop Name (English)
               </label>
-              <input
+              <VoiceInput
                 type="text"
+                voiceKind="title"
+                voiceLabel="Shop Name English"
                 value={form.shopName}
                 onChange={(e) => setForm({ ...form, shopName: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium"
@@ -140,8 +143,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 Shop Name (తెలుగు)
               </label>
-              <input
+              <VoiceInput
                 type="text"
+                voiceKind="telugu"
+                voiceLabel="Shop Name Telugu"
                 value={form.shopNameTe ?? ''}
                 onChange={(e) => setForm({ ...form, shopNameTe: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -152,8 +157,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 Shop UPI ID (for Live Exact-Amount QR)
               </label>
-              <input
+              <VoiceInput
                 type="text"
+                voiceKind="upi"
+                voiceLabel="Shop UPI ID"
                 value={form.upiId}
                 onChange={(e) => setForm({ ...form, upiId: e.target.value })}
                 placeholder="e.g. 9848012345@ybl or Soundbox Merchant UPI"
@@ -165,8 +172,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 Shop Phone (shown on WhatsApp Bills)
               </label>
-              <input
+              <VoiceInput
                 type="tel"
+                voiceKind="digits"
+                voiceLabel="Shop Phone"
                 value={form.ownerPhone ?? ''}
                 onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })}
                 placeholder="e.g. 9848012345"
@@ -178,8 +187,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 Shop Address
               </label>
-              <input
+              <VoiceInput
                 type="text"
+                voiceKind="title"
+                voiceLabel="Shop Address"
                 value={form.shopAddress}
                 onChange={(e) => setForm({ ...form, shopAddress: e.target.value })}
                 placeholder="Main Road, Area"
@@ -257,9 +268,11 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 4-Digit Owner PIN (optional)
               </label>
-              <input
+              <VoiceInput
                 type="password"
                 inputMode="numeric"
+                voiceKind="digits"
+                voiceLabel="Owner PIN"
                 maxLength={4}
                 value={form.ownerPin ?? ''}
                 onChange={(e) => setForm({ ...form, ownerPin: e.target.value.replace(/\D/g, '') })}
@@ -378,8 +391,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Phone Number ID
                 </label>
-                <input
+                <VoiceInput
                   type="text"
+                  voiceKind="digits"
+                  voiceLabel="Phone Number ID"
                   value={form.whatsappPhoneNumberId ?? ''}
                   onChange={(e) => setForm({ ...form, whatsappPhoneNumberId: e.target.value })}
                   placeholder="From Meta Developers"
@@ -390,8 +405,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Access Token
                 </label>
-                <input
+                <VoiceInput
                   type="password"
+                  voiceKind="text"
+                  voiceLabel="Access Token"
                   value={form.whatsappToken ?? ''}
                   onChange={(e) => setForm({ ...form, whatsappToken: e.target.value })}
                   placeholder="EAAG..."
@@ -402,8 +419,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Template Name (optional)
                 </label>
-                <input
+                <VoiceInput
                   type="text"
+                  voiceKind="search"
+                  voiceLabel="Template Name"
                   value={form.whatsappTemplateName ?? ''}
                   onChange={(e) => setForm({ ...form, whatsappTemplateName: e.target.value })}
                   placeholder="e.g. kirana_bill (or leave empty)"
@@ -418,8 +437,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 Webhook Endpoint URL
               </label>
-              <input
+              <VoiceInput
                 type="url"
+                voiceKind="url"
+                voiceLabel="Webhook URL"
                 value={form.whatsappWebhookUrl ?? ''}
                 onChange={(e) => setForm({ ...form, whatsappWebhookUrl: e.target.value })}
                 placeholder="https://your-webhook-url..."
@@ -430,12 +451,16 @@ export function SettingsPage({ settings, syncStatus, t }) {
 
           {form.whatsappMode !== 'link' && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <input
+              <VoiceInput
+                wrapperClassName="w-48"
                 type="tel"
+                voiceKind="digits"
+                voiceLabel="Test WhatsApp Phone"
+                compact
                 value={waTestPhone}
                 onChange={(e) => setWaTestPhone(e.target.value)}
                 placeholder="Test 10-digit mobile..."
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
               <button
                 type="button"
@@ -502,8 +527,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 This Device Name
               </label>
-              <input
+              <VoiceInput
                 type="text"
+                voiceKind="title"
+                voiceLabel="Device Name"
                 value={form.deviceName}
                 onChange={(e) => setForm({ ...form, deviceName: e.target.value })}
                 placeholder="Counter 1 or Owner Phone"
@@ -516,8 +543,11 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 Shared Shop Code (Use same on both devices)
               </label>
               <div className="flex gap-1.5">
-                <input
+                <VoiceInput
+                  wrapperClassName="flex-1"
                   type="text"
+                  voiceKind="search"
+                  voiceLabel="Shop Code"
                   value={form.shopCode}
                   onChange={(e) => setForm({ ...form, shopCode: e.target.value.toUpperCase() })}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm font-bold uppercase"
@@ -551,8 +581,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 Custom Server URL (Leave blank if hosted together on same website)
               </label>
-              <input
+              <VoiceInput
                 type="url"
+                voiceKind="url"
+                voiceLabel="Server URL"
                 value={form.serverUrl}
                 onChange={(e) => setForm({ ...form, serverUrl: e.target.value })}
                 placeholder="https://your-kiranabill-server.onrender.com (optional)"
@@ -567,8 +599,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Supabase Project URL
                 </label>
-                <input
+                <VoiceInput
                   type="url"
+                  voiceKind="url"
+                  voiceLabel="Supabase URL"
                   value={form.supabaseUrl ?? ''}
                   onChange={(e) => setForm({ ...form, supabaseUrl: e.target.value })}
                   placeholder="https://xxxx.supabase.co"
@@ -579,8 +613,10 @@ export function SettingsPage({ settings, syncStatus, t }) {
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Supabase Anon Key
                 </label>
-                <input
+                <VoiceInput
                   type="password"
+                  voiceKind="text"
+                  voiceLabel="Supabase Anon Key"
                   value={form.supabaseAnonKey ?? ''}
                   onChange={(e) => setForm({ ...form, supabaseAnonKey: e.target.value })}
                   placeholder="eyJhbGci..."

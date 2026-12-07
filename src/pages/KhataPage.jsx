@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AddKhataEntryModal } from '../components/AddKhataEntryModal.jsx';
 import { CustomerLedgerModal } from '../components/CustomerLedgerModal.jsx';
+import { VoiceInput } from '../components/VoiceInput.jsx';
 import { db, recordKhataPaymentLocal, saveCustomerLocal } from '../db/localDb.js';
 import { syncEngine } from '../sync/syncEngine.js';
 import { deliverWhatsAppMessage } from '../sync/whatsapp.js';
@@ -210,28 +211,35 @@ export function KhataPage({ settings, t }) {
           onSubmit={handleAddCustomer}
           className="grid grid-cols-1 gap-3 rounded-2xl border border-teal-200 bg-white p-4 shadow-xs sm:grid-cols-4"
         >
-          <input
+          <VoiceInput
             type="text"
+            voiceKind="title"
+            voiceLabel="Customer Name"
             required
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Customer Name *"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
           />
-          <input
+          <VoiceInput
             type="tel"
+            voiceKind="digits"
+            voiceLabel="Customer Phone"
             value={newPhone}
             onChange={(e) => setNewPhone(e.target.value)}
             placeholder="Mobile Number"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
           />
-          <input
+          <VoiceInput
             type="number"
+            voiceKind="number"
+            voiceLabel="Opening Udhaar"
+            compact
             min="0"
             value={newBalance}
             onChange={(e) => setNewBalance(e.target.value)}
             placeholder="Opening Udhaar (₹)"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
           />
           <button
             type="submit"
@@ -243,13 +251,16 @@ export function KhataPage({ settings, t }) {
       )}
 
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input
+        <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <VoiceInput
           type="text"
+          voiceKind="search"
+          voiceLang={settings.language === 'te' ? 'te-IN' : 'en-IN'}
+          voiceLabel="Search Khata Customer"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search customer by name or mobile..."
-          className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none"
+          className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 text-sm focus:border-teal-600 focus:outline-none"
         />
       </div>
 
@@ -391,8 +402,10 @@ export function KhataPage({ settings, t }) {
                   <Phone className="h-3.5 w-3.5 text-emerald-600" />
                   Send Payment Receipt on WhatsApp
                 </div>
-                <input
+                <VoiceInput
                   type="tel"
+                  voiceKind="digits"
+                  voiceLabel="Customer WhatsApp"
                   value={paymentReceiptState.phone}
                   onChange={(e) =>
                     setPaymentReceiptState((prev) =>
@@ -457,8 +470,10 @@ export function KhataPage({ settings, t }) {
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Amount Paid (₹)
                 </label>
-                <input
+                <VoiceInput
                   type="number"
+                  voiceKind="number"
+                  voiceLabel="Amount Paid"
                   step="0.01"
                   min="1"
                   max={payingCustomer.balance}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { IndianRupee, X } from 'lucide-react';
+import { VoiceInput } from './VoiceInput.jsx';
 
 const QUICK_PRICES = [5, 10, 15, 20, 30, 50, 100, 200];
 
@@ -60,8 +61,10 @@ export function MiscItemModal({ open, onClose, onAdd }) {
         >
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-600">Item Note</label>
-            <input
+            <VoiceInput
               type="text"
+              voiceKind="title"
+              voiceLabel="Quick Item Note"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
@@ -69,8 +72,10 @@ export function MiscItemModal({ open, onClose, onAdd }) {
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-600">Amount (₹)</label>
-            <input
+            <VoiceInput
               type="number"
+              voiceKind="number"
+              voiceLabel="Quick Item Amount"
               step="0.5"
               min="1"
               autoFocus

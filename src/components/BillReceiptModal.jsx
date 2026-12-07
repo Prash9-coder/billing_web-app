@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { deliverWhatsAppMessage } from '../sync/whatsapp.js';
 import { formatRupees, formatWhatsAppBillText } from '../utils/billing.js';
+import { VoiceInput } from './VoiceInput.jsx';
 
 export function BillReceiptModal({
   bill,
@@ -174,8 +175,11 @@ export function BillReceiptModal({
               Send / Resend WhatsApp Bill ({settings.whatsappTemplateStyle || 'detailed'})
             </label>
             <div className="flex gap-2">
-              <input
+              <VoiceInput
+                wrapperClassName="flex-1"
                 type="tel"
+                voiceKind="digits"
+                voiceLabel="WhatsApp Mobile"
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
                 placeholder="10-digit WhatsApp mobile"

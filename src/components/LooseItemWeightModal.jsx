@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Scale, X } from 'lucide-react';
 import { formatRupees, roundCurrency, roundStock } from '../utils/billing.js';
+import { VoiceInput } from './VoiceInput.jsx';
 
 const KG_PRESETS = [
   { label: '100g', qty: 0.1 },
@@ -103,8 +104,11 @@ export function LooseItemWeightModal({ product, onClose, onConfirm }) {
             By Rupee Amount (e.g. "₹50 sugar ivvu")
           </label>
           <div className="mt-1.5 flex gap-2">
-            <input
+            <VoiceInput
+              wrapperClassName="flex-1"
               type="number"
+              voiceKind="number"
+              voiceLabel="Rupee Amount"
               step="1"
               min="1"
               value={rupeeBudget}
@@ -122,8 +126,11 @@ export function LooseItemWeightModal({ product, onClose, onConfirm }) {
         </form>
 
         <form onSubmit={handleQtySubmit} className="mt-3 flex gap-2">
-          <input
+          <VoiceInput
+            wrapperClassName="flex-1"
             type="number"
+            voiceKind="number"
+            voiceLabel={`Custom ${product.unit}`}
             step="0.01"
             min="0.01"
             value={customQty}

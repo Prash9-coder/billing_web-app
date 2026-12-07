@@ -26,6 +26,7 @@ import {
   roundCurrency,
   roundStock
 } from '../utils/billing.js';
+import { VoiceInput } from './VoiceInput.jsx';
 
 function toLocalDateTimeValue(ts = Date.now()) {
   const d = new Date(ts);
@@ -413,8 +414,10 @@ export function AddKhataEntryModal({
                 <Phone className="h-3.5 w-3.5 text-emerald-600" />
                 Customer WhatsApp Number
               </div>
-              <input
+              <VoiceInput
                 type="tel"
+                voiceKind="digits"
+                voiceLabel="Customer WhatsApp"
                 value={waPhone}
                 onChange={(e) => setWaPhone(e.target.value)}
                 placeholder="10-digit mobile number"
@@ -506,20 +509,27 @@ export function AddKhataEntryModal({
 
                 {creatingCustomer ? (
                   <div className="space-y-1.5 rounded-xl border border-teal-200 bg-teal-50/70 p-2">
-                    <input
+                    <VoiceInput
                       type="text"
+                      voiceKind="title"
+                      voiceLabel="New Customer Name"
+                      compact
                       value={newCustName}
                       onChange={(e) => setNewCustName(e.target.value)}
                       placeholder="Customer Name *"
                       className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
                     />
                     <div className="flex gap-1.5">
-                      <input
+                      <VoiceInput
+                        wrapperClassName="flex-1"
                         type="tel"
+                        voiceKind="digits"
+                        voiceLabel="New Customer Phone"
+                        compact
                         value={newCustPhone}
                         onChange={(e) => setNewCustPhone(e.target.value)}
                         placeholder="WhatsApp Phone"
-                        className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
                       />
                       <button
                         type="button"
@@ -567,13 +577,17 @@ export function AddKhataEntryModal({
                 Quick Add from Catalog (optional)
               </div>
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                <input
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 z-10 h-3.5 w-3.5 text-slate-400" />
+                <VoiceInput
                   type="text"
+                  voiceKind="search"
+                  voiceLang={settings.language === 'te' ? 'te-IN' : 'en-IN'}
+                  voiceLabel="Search Catalog"
+                  compact
                   value={catalogQuery}
                   onChange={(e) => setCatalogQuery(e.target.value)}
-                  placeholder="Type item name or barcode to pick from store stock..."
-                  className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-teal-600"
+                  placeholder="Type or speak item name to pick from stock..."
+                  className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 text-xs outline-none focus:border-teal-600"
                 />
               </div>
               {matchingProducts.length > 0 && (
@@ -617,8 +631,12 @@ export function AddKhataEntryModal({
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-slate-400">{idx + 1}.</span>
-                      <input
+                      <VoiceInput
+                        wrapperClassName="flex-1"
                         type="text"
+                        voiceKind="title"
+                        voiceLabel={`Khata Item ${idx + 1}`}
+                        compact
                         value={row.name}
                         onChange={(e) =>
                           updateRow(row.rowId, {
@@ -627,7 +645,7 @@ export function AddKhataEntryModal({
                           })
                         }
                         placeholder="Item name (e.g. Toor Dal, Milk, Sugar)"
-                        className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium outline-none focus:border-teal-600"
+                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium outline-none focus:border-teal-600"
                       />
                       <button
                         type="button"
@@ -639,12 +657,15 @@ export function AddKhataEntryModal({
                       </button>
                     </div>
                     <div className="mt-2 grid grid-cols-12 items-center gap-2 pl-5">
-                      <div className="col-span-3">
+                      <div className="col-span-4">
                         <label className="block text-[10px] font-semibold text-slate-500">
                           Qty
                         </label>
-                        <input
+                        <VoiceInput
                           type="number"
+                          voiceKind="number"
+                          voiceLabel="Qty"
+                          compact
                           step="any"
                           min="0"
                           value={row.qty}
@@ -652,14 +673,14 @@ export function AddKhataEntryModal({
                           className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs outline-none focus:border-teal-600"
                         />
                       </div>
-                      <div className="col-span-3">
+                      <div className="col-span-2">
                         <label className="block text-[10px] font-semibold text-slate-500">
                           Unit
                         </label>
                         <select
                           value={row.unit}
                           onChange={(e) => updateRow(row.rowId, { unit: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-teal-600"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-xs outline-none focus:border-teal-600"
                         >
                           <option value="pcs">pcs</option>
                           <option value="kg">kg</option>
@@ -669,12 +690,15 @@ export function AddKhataEntryModal({
                           <option value="pack">pack</option>
                         </select>
                       </div>
-                      <div className="col-span-3">
+                      <div className="col-span-4">
                         <label className="block text-[10px] font-semibold text-slate-500">
                           Rate (₹)
                         </label>
-                        <input
+                        <VoiceInput
                           type="number"
+                          voiceKind="number"
+                          voiceLabel="Rate"
+                          compact
                           step="any"
                           min="0"
                           placeholder="0"
@@ -683,7 +707,7 @@ export function AddKhataEntryModal({
                           className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs outline-none focus:border-teal-600"
                         />
                       </div>
-                      <div className="col-span-3 text-right">
+                      <div className="col-span-2 text-right">
                         <span className="block text-[10px] font-semibold text-slate-500">
                           Total
                         </span>
@@ -703,8 +727,11 @@ export function AddKhataEntryModal({
                 <label className="mb-1 block text-xs font-bold text-slate-700">
                   Discount ₹ (optional)
                 </label>
-                <input
+                <VoiceInput
                   type="number"
+                  voiceKind="number"
+                  voiceLabel="Discount"
+                  compact
                   min="0"
                   step="any"
                   value={discountInput}
@@ -717,8 +744,11 @@ export function AddKhataEntryModal({
                 <label className="mb-1 block text-xs font-bold text-slate-700">
                   Note (optional)
                 </label>
-                <input
+                <VoiceInput
                   type="text"
+                  voiceKind="text"
+                  voiceLabel="Khata Note"
+                  compact
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="e.g. Home delivery, Morning list"

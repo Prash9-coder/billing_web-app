@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Lock, X } from 'lucide-react';
 import { NavShell } from './components/NavShell.jsx';
+import { GlobalVoiceBanner, VoiceInput } from './components/VoiceInput.jsx';
 import { db, ensureShopSettings, saveSettingsLocal } from './db/localDb.js';
 import { TRANSLATIONS } from './i18n/translations.js';
 import { BillHistoryPage } from './pages/BillHistoryPage.jsx';
@@ -242,9 +243,11 @@ export function App() {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <input
+            <VoiceInput
               type="password"
               inputMode="numeric"
+              voiceKind="digits"
+              voiceLabel="Owner PIN"
               maxLength={4}
               autoFocus
               required
@@ -268,6 +271,7 @@ export function App() {
           </form>
         </div>
       )}
+      <GlobalVoiceBanner />
     </>
   );
 }

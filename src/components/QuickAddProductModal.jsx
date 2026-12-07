@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PackagePlus, X } from 'lucide-react';
 import { generateId } from '../utils/billing.js';
+import { VoiceInput } from './VoiceInput.jsx';
 
 const UNITS = ['pcs', 'pkt', 'kg', 'g', 'L', 'ml'];
 const CATEGORIES = [
@@ -115,8 +116,8 @@ export function QuickAddProductModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl">
-        <div className="sticky top-0 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-3.5">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-3.5">
           <div className="flex items-center gap-2">
             <PackagePlus className="h-5 w-5 text-teal-700" />
             <h2 className="text-lg font-bold text-slate-900">
@@ -141,8 +142,10 @@ export function QuickAddProductModal({
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Item Name *
             </label>
-            <input
+            <VoiceInput
               type="text"
+              voiceKind="title"
+              voiceLabel="Item Name"
               required
               autoFocus
               value={name}
@@ -157,8 +160,10 @@ export function QuickAddProductModal({
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Telugu Name (తెలుగు పేరు)
               </label>
-              <input
+              <VoiceInput
                 type="text"
+                voiceKind="telugu"
+                voiceLabel="Telugu Name"
                 value={nameTe}
                 onChange={(e) => setNameTe(e.target.value)}
                 placeholder="e.g. బిస్కెట్"
@@ -170,8 +175,10 @@ export function QuickAddProductModal({
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Barcode
               </label>
-              <input
+              <VoiceInput
                 type="text"
+                voiceKind="digits"
+                voiceLabel="Barcode"
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
                 placeholder="Scan or leave blank"
@@ -180,13 +187,16 @@ export function QuickAddProductModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Shop Price (₹) *
               </label>
-              <input
+              <VoiceInput
                 type="number"
+                voiceKind="number"
+                voiceLabel="Shop Price"
+                compact
                 step="0.01"
                 min="0"
                 required
@@ -201,8 +211,11 @@ export function QuickAddProductModal({
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 MRP (₹)
               </label>
-              <input
+              <VoiceInput
                 type="number"
+                voiceKind="number"
+                voiceLabel="MRP"
+                compact
                 step="0.01"
                 min="0"
                 value={mrp}
@@ -217,8 +230,11 @@ export function QuickAddProductModal({
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Cost (₹)
                 </label>
-                <input
+                <VoiceInput
                   type="number"
+                  voiceKind="number"
+                  voiceLabel="Cost Price"
+                  compact
                   step="0.01"
                   min="0"
                   value={costPrice}
@@ -247,13 +263,16 @@ export function QuickAddProductModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-bold text-slate-600">
                 Bundle / Tray Qty (e.g. 30 eggs)
               </label>
-              <input
+              <VoiceInput
                 type="number"
+                voiceKind="number"
+                voiceLabel="Bundle Qty"
+                compact
                 step="1"
                 min="2"
                 value={packQty}
@@ -266,8 +285,11 @@ export function QuickAddProductModal({
               <label className="mb-1 block text-[11px] font-bold text-slate-600">
                 Bundle / Tray Price (₹)
               </label>
-              <input
+              <VoiceInput
                 type="number"
+                voiceKind="number"
+                voiceLabel="Bundle Price"
+                compact
                 step="0.01"
                 min="0"
                 value={packPrice}
@@ -300,13 +322,16 @@ export function QuickAddProductModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Stock Qty
               </label>
-              <input
+              <VoiceInput
                 type="number"
+                voiceKind="number"
+                voiceLabel="Stock Qty"
+                compact
                 step="0.01"
                 value={stock}
                 onChange={(e) => setStock(e.target.value)}
@@ -317,15 +342,18 @@ export function QuickAddProductModal({
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Low Alert
               </label>
-              <input
+              <VoiceInput
                 type="number"
+                voiceKind="number"
+                voiceLabel="Low Stock Alert"
+                compact
                 step="1"
                 value={lowStockThreshold}
                 onChange={(e) => setLowStockThreshold(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
               />
             </div>
-            <div>
+            <div className="col-span-2 sm:col-span-1">
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Expiry Date
               </label>
@@ -342,8 +370,10 @@ export function QuickAddProductModal({
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Search Aliases (e.g. biyyam, chawal)
             </label>
-            <input
+            <VoiceInput
               type="text"
+              voiceKind="aliases"
+              voiceLabel="Search Aliases"
               value={aliases}
               onChange={(e) => setAliases(e.target.value)}
               placeholder="Comma-separated search words"

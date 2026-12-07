@@ -21,6 +21,8 @@ import { LooseItemWeightModal } from '../components/LooseItemWeightModal.jsx';
 import { MiscItemModal } from '../components/MiscItemModal.jsx';
 import { PendingPaymentModal } from '../components/PendingPaymentModal.jsx';
 import { QuickAddProductModal } from '../components/QuickAddProductModal.jsx';
+import { VoiceInput } from '../components/VoiceInput.jsx';
+import { startVoiceDictation, subscribeVoiceState } from '../utils/voice.js';
 import {
   cancelPendingPaymentLocal,
   completeBillLocal,
@@ -67,6 +69,12 @@ export function PosPage({ settings, t, ownerUnlocked = true }) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [listening, setListening] = useState(false);
+
+  useEffect(() => {
+    return subscribeVoiceState((s) => {
+      setListening(s.activeId === 'pos-billing-search' && s.status === 'listening');
+    });
+  }, []);
   const [toast, setToast] = useState(null);
 
   const scanBufferRef = useRef({ text: '', lastAt: 0 });
@@ -235,33 +243,27 @@ export function PosPage({ settings, t, ownerUnlocked = true }) {
   };
 
   const handleVoiceSearch = () => {
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      showToast('Voice input works best in Google Chrome');
-      return;
-    }
-    try {
-      const rec = new SpeechRec();
-      rec.lang = settings.language === 'te' ? 'te-IN' : 'en-IN';
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      setListening(true);
-      rec.onresult = (event) => {
-        const spoken = event.results?.[0]?.[0]?.transcript || '';
+    startVoiceDictation({
+      id: 'pos-billing-search',
+      lang: settings.language === 'te' ? 'te-IN' : 'en-IN',
+      label: 'Billing Search & Item',
+      onInterim: (spoken) => {
+        setSearch(spoken);
+      },
+      onFinal: (spoken) => {
         const parsed = parseVoiceItemQuery(spoken, activeProducts);
         if (parsed.product) {
           addProductToCart(parsed.product, parsed.qty);
+          setSearch('');
         } else {
           setSearch(parsed.queryText || spoken);
           showToast(`Heard: "${spoken}"`);
         }
-      };
-      rec.onerror = () => setListening(false);
-      rec.onend = () => setListening(false);
-      rec.start();
-    } catch {
-      setListening(false);
-    }
+      },
+      onError: (msg) => {
+        showToast(msg);
+      }
+    });
   };
 
   const handleHoldBill = async () => {
@@ -630,13 +632,17 @@ export function PosPage({ settings, t, ownerUnlocked = true }) {
           </div>
           <div className="flex items-center justify-between text-xs text-slate-600">
             <span>{t.discount} (₹)</span>
-            <input
+            <VoiceInput
+              wrapperClassName="w-28"
               type="number"
+              voiceKind="number"
+              voiceLabel="Discount"
+              compact
               min="0"
               value={discount || ''}
               onChange={(e) => setDiscount(Number(e.target.value) || 0)}
               placeholder="0"
-              className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-right text-xs font-bold"
+              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-right text-xs font-bold"
             />
           </div>
           <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-900">

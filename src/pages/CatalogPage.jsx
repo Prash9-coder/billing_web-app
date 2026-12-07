@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal.jsx';
 import { QuickAddProductModal } from '../components/QuickAddProductModal.jsx';
+import { VoiceInput } from '../components/VoiceInput.jsx';
 import {
   bulkImportProductsLocal,
   db,
@@ -177,13 +178,16 @@ export function CatalogPage({ settings, t, ownerUnlocked = true }) {
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
+          <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <VoiceInput
             type="text"
+            voiceKind="search"
+            voiceLang={settings.language === 'te' ? 'te-IN' : 'en-IN'}
+            voiceLabel="Search Stock"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.searchPlaceholder}
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 text-sm focus:border-teal-600 focus:outline-none"
           />
         </div>
         <div className="flex flex-wrap gap-1.5">

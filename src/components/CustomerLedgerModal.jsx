@@ -17,6 +17,7 @@ import {
   formatWhatsAppKhataReminder,
   roundCurrency
 } from '../utils/billing.js';
+import { VoiceInput } from './VoiceInput.jsx';
 
 export function CustomerLedgerModal({
   customer,
@@ -215,12 +216,16 @@ export function CustomerLedgerModal({
               </button>
             </div>
             <div className="flex gap-2">
-              <input
+              <VoiceInput
+                wrapperClassName="w-40 sm:w-48"
                 type="tel"
+                voiceKind="digits"
+                voiceLabel="WhatsApp Number"
+                compact
                 value={waPhone}
                 onChange={(e) => setWaPhone(e.target.value)}
                 placeholder="WhatsApp number"
-                className="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600 sm:w-44"
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-600"
               />
               <button
                 type="button"

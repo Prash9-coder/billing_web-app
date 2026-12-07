@@ -11,6 +11,7 @@ import {
   X
 } from 'lucide-react';
 import { formatRupees } from '../utils/billing.js';
+import { VoiceInput } from './VoiceInput.jsx';
 
 export function BarcodeScannerModal({
   open,
@@ -321,16 +322,18 @@ export function BarcodeScannerModal({
             </p>
             <form onSubmit={handleManualSubmit} className="flex gap-2">
               <div className="relative flex-1">
-                <Keyboard className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
+                <Keyboard className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <VoiceInput
                   type="text"
+                  voiceKind="digits"
+                  voiceLabel="Barcode Digits"
                   value={manualCode}
                   onChange={(e) => {
                     setManualCode(e.target.value);
                     if (manualHint) setManualHint(null);
                   }}
-                  placeholder="Type barcode digits..."
-                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none"
+                  placeholder="Type or speak barcode digits..."
+                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 text-sm focus:border-teal-600 focus:outline-none"
                 />
               </div>
               <button
