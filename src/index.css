@@ -2,6 +2,7 @@
 
 @layer base {
   html, body {
+    overflow-x: clip;
     overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
   }
