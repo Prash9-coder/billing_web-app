@@ -510,6 +510,32 @@ export function SettingsPage({ settings, syncStatus, t }) {
             </div>
           </div>
 
+          {syncStatus.state !== 'connected' && (
+            <div className="space-y-1.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+              <p className="font-extrabold">
+                2-Device Sync Not Connected Yet ({syncStatus.pendingCount} changes waiting on this device)
+              </p>
+              {syncStatus.errorMessage && (
+                <p className="font-semibold text-rose-700">{syncStatus.errorMessage}</p>
+              )}
+              <ul className="list-disc space-y-1 pl-4 text-[11px] text-amber-900">
+                <li>
+                  <strong>Option A (Easiest on Vercel):</strong> In Vercel Dashboard open{' '}
+                  <strong>Storage → Connect Database → Upstash Redis</strong> (free) or{' '}
+                  <strong>Supabase</strong> and redeploy. Built-in Live Server mode will start syncing
+                  automatically on all phones using Shop Code <strong>{form.shopCode}</strong>.
+                </li>
+                <li>
+                  <strong>Option B (Supabase Cloud):</strong> Switch Sync Backend below to{' '}
+                  <strong>Supabase Cloud</strong>, paste your Supabase URL + Anon Key (run{' '}
+                  <code>supabase/schema.sql</code> once in Supabase SQL Editor), click{' '}
+                  <strong>Save Settings</strong>, then scan the QR code in <strong>Get App</strong>{' '}
+                  from Device 2.
+                </li>
+              </ul>
+            </div>
+          )}
+
           {syncTestResult && (
             <div
               className={`rounded-xl px-3 py-2 text-xs font-bold ${

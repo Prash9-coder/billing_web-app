@@ -7,6 +7,8 @@ class KiranaSyncEngine {
     this.reconnectTimer = null;
     this.listeners = new Set();
     this.isSyncingNow = false;
+    this.httpHealthy = false;
+    this.wsDisabledByServer = false;
     this.started = false;
     this.status = {
       state: 'offline',
@@ -44,7 +46,15 @@ class KiranaSyncEngine {
         void this.connectWebSocket();
       });
       window.addEventListener('offline', () => {
+        this.httpHealthy = false;
         this.emit({ state: 'offline', activeDevices: 1 });
+      });
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          void this.syncNow();
+        }
       });
     }
 
@@ -58,11 +68,10 @@ class KiranaSyncEngine {
 
     await this.connectWebSocket();
 
-    const intervalMs = settings.syncMode === 'supabase' ? 5000 : 15000;
     this.pollTimer = setInterval(() => {
       void this.refreshPendingCount();
       void this.syncNow();
-    }, intervalMs);
+    }, 5000);
   }
 
   stop() {
@@ -97,6 +106,7 @@ class KiranaSyncEngine {
   }
 
   async reconnect() {
+    this.wsDisabledByServer = false;
     if (this.ws) {
       this.ws.close();
       this.ws = null;
@@ -108,12 +118,36 @@ class KiranaSyncEngine {
   async connectWebSocket() {
     const settings = await ensureShopSettings();
     if (settings.syncMode !== 'builtin') {
-      this.emit({ state: settings.syncMode === 'offline' ? 'offline' : 'connected', activeDevices: 1 });
+      if (settings.syncMode === 'offline') {
+        this.emit({ state: 'offline', activeDevices: 1 });
+      }
       return;
     }
+    if (this.wsDisabledByServer) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       this.emit({ state: 'offline' });
       return;
+    }
+
+    try {
+      const base = this.resolveHttpBase(settings);
+      const healthRes = await fetch(`${base}/api/health`).catch(() => null);
+      const healthJson = healthRes ? await healthRes.json().catch(() => null) : null;
+      if (!healthJson?.ok || healthJson?.wsSupported === false) {
+        // Serverless deployments (e.g. Vercel) use fast HTTP polling instead of WebSocket
+        this.wsDisabledByServer = true;
+        if (!healthJson?.ok) {
+          this.httpHealthy = false;
+          this.emit({
+            state: 'offline',
+            activeDevices: 1,
+            errorMessage: healthJson?.error || 'Sync server unreachable'
+          });
+        }
+        return;
+      }
+    } catch {
+      // Fallback to trying WS directly
     }
 
     const wsUrl = this.resolveWsUrl(settings);
@@ -160,6 +194,7 @@ class KiranaSyncEngine {
         if (this.ws === ws) this.ws = null;
         if (!this.started) return;
         this.emit({ activeDevices: 1 });
+        if (this.wsDisabledByServer) return;
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
         this.reconnectTimer = setTimeout(() => {
           void this.connectWebSocket();
@@ -167,10 +202,14 @@ class KiranaSyncEngine {
       };
 
       ws.onerror = () => {
-        this.emit({ state: 'offline' });
+        if (!this.httpHealthy) {
+          this.emit({ state: 'offline' });
+        }
       };
     } catch {
-      this.emit({ state: 'offline' });
+      if (!this.httpHealthy) {
+        this.emit({ state: 'offline' });
+      }
     }
   }
 
@@ -311,7 +350,11 @@ class KiranaSyncEngine {
           mutations: outboxItems
         })
       });
-      if (!pushRes.ok) throw new Error(`Push failed (${pushRes.status})`);
+      if (!pushRes.ok) {
+        const errJson = await pushRes.json().catch(() => null);
+        this.httpHealthy = false;
+        throw new Error(errJson?.error || `Push failed (${pushRes.status})`);
+      }
       const pushJson = await pushRes.json();
       if (Array.isArray(pushJson.ackIds) && pushJson.ackIds.length > 0) {
         await db.outbox.bulkDelete(pushJson.ackIds);
@@ -326,8 +369,13 @@ class KiranaSyncEngine {
 
     const since = fullPull || settings.lastSyncedAt === 0 ? 0 : Math.max(0, settings.lastSyncedAt - 2000);
     const pullRes = await fetch(`${base}/api/sync/${code}?since=${since}`);
-    if (!pullRes.ok) throw new Error(`Pull failed (${pullRes.status})`);
+    if (!pullRes.ok) {
+      const errJson = await pullRes.json().catch(() => null);
+      this.httpHealthy = false;
+      throw new Error(errJson?.error || `Pull failed (${pullRes.status})`);
+    }
     const bundle = await pullRes.json();
+    this.httpHealthy = true;
     await this.applyRemoteBundle(bundle);
   }
 
@@ -335,122 +383,160 @@ class KiranaSyncEngine {
     const sbUrl = settings.supabaseUrl?.trim().replace(/\/+$/, '');
     const sbKey = settings.supabaseAnonKey?.trim();
     if (!sbUrl || !sbKey) {
-      throw new Error('Configure Supabase URL and Anon Key in Settings');
+      throw new Error('Enter Supabase Project URL & Anon Key in Setup -> 2-Device Sync');
     }
 
     const headers = {
       apikey: sbKey,
       Authorization: `Bearer ${sbKey}`,
       'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates'
+      Prefer: 'resolution=merge-duplicates,return=minimal'
+    };
+
+    const sbUpsert = async (path, payload) => {
+      const res = await fetch(`${sbUrl}/rest/v1/${path}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        throw new Error(`Supabase push failed (${res.status}): ${txt.slice(0, 120)}`);
+      }
     };
 
     const shopCode = settings.shopCode.trim().toUpperCase();
     const outboxItems = await db.outbox.orderBy('createdAt').toArray();
+    const syncStampBase = Date.now();
 
-    for (const mut of outboxItems) {
+    for (let i = 0; i < outboxItems.length; i += 1) {
+      const mut = outboxItems[i];
+      const stampedAt = Math.max(mut.payload?.updatedAt || 0, syncStampBase + i);
+
       if (mut.entityType === 'product') {
-        const p = mut.payload;
-        await fetch(`${sbUrl}/rest/v1/kirana_products`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ shop_code: shopCode, id: p.id, data: p, updated_at: p.updatedAt })
+        const p = { ...mut.payload, updatedAt: stampedAt };
+        await sbUpsert('kirana_products?on_conflict=shop_code,id', {
+          shop_code: shopCode,
+          id: p.id,
+          data: p,
+          updated_at: p.updatedAt
         });
+        await db.products.put(p);
       } else if (mut.entityType === 'bill') {
-        const b = mut.payload;
-        await fetch(`${sbUrl}/rest/v1/kirana_bills`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            shop_code: shopCode,
-            id: b.id,
-            data: b,
-            created_at: b.createdAt,
-            updated_at: b.updatedAt
-          })
+        const b = { ...mut.payload, updatedAt: stampedAt };
+        await sbUpsert('kirana_bills?on_conflict=shop_code,id', {
+          shop_code: shopCode,
+          id: b.id,
+          data: b,
+          created_at: b.createdAt,
+          updated_at: b.updatedAt
         });
         for (const item of b.items) {
           if (!item.productId || item.productId.startsWith('misc-')) continue;
           const prod = await db.products.get(item.productId);
           if (prod) {
-            await fetch(`${sbUrl}/rest/v1/kirana_products`, {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({ shop_code: shopCode, id: prod.id, data: prod, updated_at: prod.updatedAt })
+            const pStamped = { ...prod, updatedAt: Math.max(prod.updatedAt || 0, stampedAt) };
+            await sbUpsert('kirana_products?on_conflict=shop_code,id', {
+              shop_code: shopCode,
+              id: pStamped.id,
+              data: pStamped,
+              updated_at: pStamped.updatedAt
             });
           }
         }
         if (b.customerId) {
           const cust = await db.customers.get(b.customerId);
           if (cust) {
-            await fetch(`${sbUrl}/rest/v1/kirana_customers`, {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({ shop_code: shopCode, id: cust.id, data: cust, updated_at: cust.updatedAt })
+            const cStamped = { ...cust, updatedAt: Math.max(cust.updatedAt || 0, stampedAt) };
+            await sbUpsert('kirana_customers?on_conflict=shop_code,id', {
+              shop_code: shopCode,
+              id: cStamped.id,
+              data: cStamped,
+              updated_at: cStamped.updatedAt
             });
           }
         }
       } else if (mut.entityType === 'pending_payment') {
-        const pp = mut.payload;
-        await fetch(`${sbUrl}/rest/v1/kirana_pending_payments`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ shop_code: shopCode, id: pp.id, data: pp, updated_at: pp.updatedAt })
+        const pp = { ...mut.payload, updatedAt: stampedAt };
+        await sbUpsert('kirana_pending_payments?on_conflict=shop_code,id', {
+          shop_code: shopCode,
+          id: pp.id,
+          data: pp,
+          updated_at: pp.updatedAt
         });
       } else if (mut.entityType === 'expense') {
-        const ex = mut.payload;
-        await fetch(`${sbUrl}/rest/v1/kirana_expenses`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ shop_code: shopCode, id: ex.id, data: ex, updated_at: ex.updatedAt })
+        const ex = { ...mut.payload, updatedAt: stampedAt };
+        await sbUpsert('kirana_expenses?on_conflict=shop_code,id', {
+          shop_code: shopCode,
+          id: ex.id,
+          data: ex,
+          updated_at: ex.updatedAt
         });
       } else if (mut.entityType === 'customer') {
-        const c = mut.payload;
-        await fetch(`${sbUrl}/rest/v1/kirana_customers`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ shop_code: shopCode, id: c.id, data: c, updated_at: c.updatedAt })
+        const c = { ...mut.payload, updatedAt: stampedAt };
+        await sbUpsert('kirana_customers?on_conflict=shop_code,id', {
+          shop_code: shopCode,
+          id: c.id,
+          data: c,
+          updated_at: c.updatedAt
         });
       } else if (mut.entityType === 'khata_payment') {
         const kp = mut.payload;
-        await fetch(`${sbUrl}/rest/v1/kirana_khata_payments`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ shop_code: shopCode, id: kp.id, data: kp, created_at: kp.createdAt })
+        await sbUpsert('kirana_khata_payments?on_conflict=shop_code,id', {
+          shop_code: shopCode,
+          id: kp.id,
+          data: kp,
+          created_at: kp.createdAt || stampedAt
         });
         const cust = await db.customers.get(kp.customerId);
         if (cust) {
-          await fetch(`${sbUrl}/rest/v1/kirana_customers`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ shop_code: shopCode, id: cust.id, data: cust, updated_at: cust.updatedAt })
+          const cStamped = { ...cust, updatedAt: Math.max(cust.updatedAt || 0, stampedAt) };
+          await sbUpsert('kirana_customers?on_conflict=shop_code,id', {
+            shop_code: shopCode,
+            id: cStamped.id,
+            data: cStamped,
+            updated_at: cStamped.updatedAt
           });
         }
+      } else if (mut.entityType === 'settings') {
+        const st = { ...mut.payload, updatedAt: stampedAt };
+        await sbUpsert('kirana_settings?on_conflict=shop_code', {
+          shop_code: shopCode,
+          data: st,
+          updated_at: st.updatedAt
+        });
       }
       await db.outbox.delete(mut.id);
     }
 
-    const since = fullPull || settings.lastSyncedAt === 0 ? 0 : Math.max(0, settings.lastSyncedAt - 2000);
-    const [pRes, bRes, cRes, kRes, ppRes, eRes] = await Promise.all([
-      fetch(`${sbUrl}/rest/v1/kirana_products?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers }),
-      fetch(`${sbUrl}/rest/v1/kirana_bills?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers }),
-      fetch(`${sbUrl}/rest/v1/kirana_customers?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers }),
-      fetch(`${sbUrl}/rest/v1/kirana_khata_payments?shop_code=eq.${encodeURIComponent(shopCode)}&created_at=gte.${since}&select=data`, { headers }),
-      fetch(`${sbUrl}/rest/v1/kirana_pending_payments?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers }),
-      fetch(`${sbUrl}/rest/v1/kirana_expenses?shop_code=eq.${encodeURIComponent(shopCode)}&updated_at=gte.${since}&select=data`, { headers })
+    const since = fullPull || settings.lastSyncedAt === 0 ? 0 : Math.max(0, settings.lastSyncedAt - 5000);
+    const encShop = encodeURIComponent(shopCode);
+    const pullHeaders = {
+      apikey: sbKey,
+      Authorization: `Bearer ${sbKey}`
+    };
+    const [pRes, bRes, cRes, kRes, ppRes, eRes, sRes] = await Promise.all([
+      fetch(`${sbUrl}/rest/v1/kirana_products?shop_code=eq.${encShop}&updated_at=gte.${since}&select=data`, { headers: pullHeaders }),
+      fetch(`${sbUrl}/rest/v1/kirana_bills?shop_code=eq.${encShop}&updated_at=gte.${since}&select=data`, { headers: pullHeaders }),
+      fetch(`${sbUrl}/rest/v1/kirana_customers?shop_code=eq.${encShop}&updated_at=gte.${since}&select=data`, { headers: pullHeaders }),
+      fetch(`${sbUrl}/rest/v1/kirana_khata_payments?shop_code=eq.${encShop}&created_at=gte.${since}&select=data`, { headers: pullHeaders }),
+      fetch(`${sbUrl}/rest/v1/kirana_pending_payments?shop_code=eq.${encShop}&updated_at=gte.${since}&select=data`, { headers: pullHeaders }),
+      fetch(`${sbUrl}/rest/v1/kirana_expenses?shop_code=eq.${encShop}&updated_at=gte.${since}&select=data`, { headers: pullHeaders }),
+      fetch(`${sbUrl}/rest/v1/kirana_settings?shop_code=eq.${encShop}&updated_at=gte.${since}&select=data`, { headers: pullHeaders })
     ]);
 
-    if (!pRes.ok || !bRes.ok || !cRes.ok || !kRes.ok || !ppRes.ok || !eRes.ok) {
-      throw new Error('Supabase pull failed (check URL, Key & schema.sql tables)');
+    if (!pRes.ok || !bRes.ok || !cRes.ok || !kRes.ok || !ppRes.ok || !eRes.ok || !sRes.ok) {
+      throw new Error('Supabase pull failed (check URL, Anon Key & schema.sql tables)');
     }
 
-    const [pRows, bRows, cRows, kRows, ppRows, eRows] = await Promise.all([
+    const [pRows, bRows, cRows, kRows, ppRows, eRows, sRows] = await Promise.all([
       pRes.json(),
       bRes.json(),
       cRes.json(),
       kRes.json(),
       ppRes.json(),
-      eRes.json()
+      eRes.json(),
+      sRes.json()
     ]);
 
     await this.applyRemoteBundle({
@@ -461,7 +547,7 @@ class KiranaSyncEngine {
       khataPayments: kRows.map((r) => r.data),
       pendingPayments: ppRows.map((r) => r.data),
       expenses: eRows.map((r) => r.data),
-      settings: null
+      settings: sRows?.[0]?.data || null
     });
   }
 
@@ -487,18 +573,25 @@ class KiranaSyncEngine {
       return { ok: true, message: 'Supabase Cloud connected & tables verified!' };
     }
     const base = this.resolveHttpBase(settings);
-    const res = await fetch(`${base}/api/health`);
-    if (!res.ok) {
-      return { ok: false, message: `Server unreachable (${res.status})` };
+    const res = await fetch(`${base}/api/health`).catch(() => null);
+    if (!res) {
+      return { ok: false, message: 'Sync server unreachable.' };
     }
     const json = await res.json().catch(() => null);
-    if (!json?.ok) {
+    if (!res.ok || !json?.ok) {
       return {
         ok: false,
-        message: 'Built-in sync API not found here (if on Vercel, switch Sync Backend to Supabase Cloud).'
+        message:
+          json?.error ||
+          'Built-in sync API not connected here. Connect Upstash Redis / Supabase in Vercel Storage, or select Supabase Cloud below.'
       };
     }
-    return { ok: true, message: 'Built-in Sync Server connected!' };
+    return {
+      ok: true,
+      message: json.backend
+        ? `Vercel Cloud Sync connected (${json.backend})!`
+        : 'Built-in Sync Server connected!'
+    };
   }
 }
 

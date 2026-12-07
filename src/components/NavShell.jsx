@@ -96,8 +96,11 @@ export function NavShell({
               </button>
             )}
 
-            <div
-              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold ${syncBadgeColor}`}
+            <button
+              type="button"
+              onClick={() => onSelectTab('settings')}
+              title={syncStatus.errorMessage || '2-Device Sync Status'}
+              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition hover:opacity-90 ${syncBadgeColor}`}
             >
               {syncStatus.state === 'connected' ? (
                 <Wifi className="h-3.5 w-3.5 text-emerald-600" />
@@ -118,7 +121,7 @@ export function NavShell({
                   ? `${syncStatus.activeDevices} Live`
                   : `${syncStatus.pendingCount || 'Off'}`}
               </span>
-            </div>
+            </button>
 
             <button
               type="button"

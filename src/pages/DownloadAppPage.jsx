@@ -45,9 +45,16 @@ export function DownloadAppPage({
 
   const effectiveBaseUrl = customPublicUrl.trim().replace(/\/+$/, '') || origin;
 
-  const pairingParams = new URLSearchParams({ shop: settings.shopCode });
-  if (settings.serverUrl.trim()) {
+  const pairingParams = new URLSearchParams({
+    shop: settings.shopCode,
+    sync: settings.syncMode || 'builtin'
+  });
+  if (settings.syncMode === 'builtin' && settings.serverUrl?.trim()) {
     pairingParams.set('server', settings.serverUrl.trim());
+  }
+  if (settings.syncMode === 'supabase' && settings.supabaseUrl?.trim() && settings.supabaseAnonKey?.trim()) {
+    pairingParams.set('sbUrl', settings.supabaseUrl.trim());
+    pairingParams.set('sbKey', settings.supabaseAnonKey.trim());
   }
   const pairingUrl = `${effectiveBaseUrl}/?${pairingParams.toString()}`;
 
@@ -213,13 +220,22 @@ export function DownloadAppPage({
           </div>
 
           <div className="mt-4 flex flex-col items-center rounded-2xl border border-slate-100 bg-slate-50 p-5">
-            <QRCodeSVG value={pairingUrl} size={184} level="M" />
+            <QRCodeSVG value={pairingUrl} size={184} level="L" />
             <p className="mt-3 max-w-full truncate rounded-lg bg-slate-200 px-2.5 py-1 font-mono text-[11px] text-slate-800">
               {pairingUrl}
             </p>
-            <p className="mt-2 rounded-lg bg-teal-100 px-3 py-1 font-mono text-sm font-extrabold text-teal-900">
-              Shop Code: {settings.shopCode}
-            </p>
+            <div className="mt-2 flex flex-wrap justify-center gap-1.5">
+              <span className="rounded-lg bg-teal-100 px-3 py-1 font-mono text-xs font-extrabold text-teal-900">
+                Shop Code: {settings.shopCode}
+              </span>
+              <span className="rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
+                {settings.syncMode === 'supabase'
+                  ? 'Supabase Cloud Auto-Included'
+                  : settings.syncMode === 'offline'
+                    ? 'Offline Only (No Sync)'
+                    : 'Built-in / Server Sync'}
+              </span>
+            </div>
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2">

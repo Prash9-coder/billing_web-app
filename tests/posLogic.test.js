@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WebSocket } from 'ws';
 import { createKiranaServer } from '../server/index.js';
+import {
+  applyMutationsToShopSnapshot,
+  createEmptyShopSnapshot,
+  detectVercelBackendConfig,
+  extractBundleSince,
+  handleVercelHealth,
+  handleVercelSyncPull,
+  handleVercelSyncPush
+} from '../server/vercelSyncStore.js';
 import { dispatchWhatsAppPayload } from '../server/whatsappHandler.js';
 import {
   billsToCsv,
@@ -597,4 +606,79 @@ test('Bilingual EN <-> Telugu mapper fills both product names from either langua
   assert.ok(/[\u0C00-\u0C7F]/.test(unknownEn));
   const unknownTe = translateTeluguToEnglish('కల్యాణి');
   assert.equal(unknownTe, 'Kalyani');
+});
+
+test('Vercel serverless sync store handles offline timestamps, LWW product sync, stock, and missing DB guidance', async () => {
+  assert.equal(detectVercelBackendConfig({}).kind, 'none');
+  assert.equal(
+    detectVercelBackendConfig({ UPSTASH_REDIS_REST_URL: 'https://r.upstash.io', UPSTASH_REDIS_REST_TOKEN: 'tok' }).kind,
+    'kv'
+  );
+  assert.equal(
+    detectVercelBackendConfig({ SUPABASE_URL: 'https://abc.supabase.co', SUPABASE_ANON_KEY: 'key' }).kind,
+    'supabase'
+  );
+
+  const healthNone = await handleVercelHealth({});
+  assert.equal(healthNone.json.ok, false);
+  assert.equal(healthNone.json.needsDatabase, true);
+  const pushNone = await handleVercelSyncPush('KR-100', { mutations: [] }, {});
+  assert.equal(pushNone.status, 503);
+  assert.equal(pushNone.json.needsDatabase, true);
+  const pullNone = await handleVercelSyncPull('KR-100', 0, {});
+  assert.equal(pullNone.status, 503);
+
+  // Device 1 creates product while offline at t=1000, pushes at t=5000; Device 2 pulls at since=4500
+  const empty = createEmptyShopSnapshot();
+  const { snapshot: snap1, response: res1 } = applyMutationsToShopSnapshot(
+    empty,
+    [
+      {
+        id: 'mut-prod-1',
+        entityType: 'product',
+        entityId: 'p-goodday',
+        payload: { id: 'p-goodday', name: 'Good Day 100g', price: 25, stock: 20, unit: 'pkt', updatedAt: 1000 }
+      },
+      {
+        id: 'mut-cust-1',
+        entityType: 'customer',
+        entityId: 'c-1',
+        payload: { id: 'c-1', name: 'Suresh', phone: '9876543210', balance: 0, updatedAt: 1000 }
+      }
+    ],
+    5000
+  );
+  assert.deepEqual(res1.ackIds, ['mut-prod-1', 'mut-cust-1']);
+
+  const pullDev2 = extractBundleSince(snap1, 4500, 5100);
+  assert.equal(pullDev2.products.length, 1);
+  assert.equal(pullDev2.products[0].name, 'Good Day 100g');
+  assert.equal(pullDev2.products[0].updatedAt, 5000);
+
+  // Device 2 sells 2 Good Day on Udhaar at t=6000; Device 1 pulls updated stock (18) & customer balance (50)
+  const { snapshot: snap2 } = applyMutationsToShopSnapshot(
+    snap1,
+    [
+      {
+        id: 'mut-bill-1',
+        entityType: 'bill',
+        entityId: 'b-1',
+        payload: {
+          id: 'b-1',
+          billNumber: 'C2-101',
+          items: [{ productId: 'p-goodday', name: 'Good Day 100g', qty: 2, unitPrice: 25, lineTotal: 50 }],
+          total: 50,
+          udhaarAmount: 50,
+          customerId: 'c-1',
+          status: 'completed',
+          createdAt: 6000,
+          updatedAt: 6000
+        }
+      }
+    ],
+    6000
+  );
+  const pullDev1 = extractBundleSince(snap2, 5500, 6100);
+  assert.equal(pullDev1.products.find((p) => p.id === 'p-goodday')?.stock, 18);
+  assert.equal(pullDev1.customers.find((c) => c.id === 'c-1')?.balance, 50);
 });

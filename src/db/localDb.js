@@ -55,7 +55,28 @@ export async function ensureShopSettings() {
   let existing = await db.settings.get('default');
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const urlShop = params?.get('shop')?.trim().toUpperCase();
+  const urlSyncMode = params?.get('sync')?.trim();
   const urlServer = params?.get('server')?.trim();
+  const urlSbUrl = params?.get('sbUrl')?.trim();
+  const urlSbKey = params?.get('sbKey')?.trim();
+
+  const envSbUrl =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL
+      ? String(import.meta.env.VITE_SUPABASE_URL).trim()
+      : '';
+  const envSbKey =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY
+      ? String(import.meta.env.VITE_SUPABASE_ANON_KEY).trim()
+      : '';
+
+  const resolvedSyncMode =
+    urlSyncMode === 'supabase' || urlSyncMode === 'builtin' || urlSyncMode === 'offline'
+      ? urlSyncMode
+      : urlSbUrl && urlSbKey
+        ? 'supabase'
+        : envSbUrl && envSbKey
+          ? 'supabase'
+          : 'builtin';
 
   if (!existing) {
     existing = {
@@ -69,9 +90,11 @@ export async function ensureShopSettings() {
       language: 'en',
       deviceId: generateId('dev'),
       deviceName: urlShop ? 'Counter 2' : 'Counter 1',
-      syncMode: 'builtin',
+      syncMode: resolvedSyncMode,
       shopCode: urlShop || generateShopCode(),
       serverUrl: urlServer || '',
+      supabaseUrl: urlSbUrl || envSbUrl || '',
+      supabaseAnonKey: urlSbKey || envSbKey || '',
       beepEnabled: true,
       voiceConfirmEnabled: true,
       ownerPin: '',
@@ -118,18 +141,68 @@ export async function ensureShopSettings() {
       };
       changed = true;
     }
-    if (urlShop && urlShop !== existing.shopCode) {
+
+    const hasPairingOverride = Boolean(urlShop || urlServer || urlSbUrl || urlSbKey || urlSyncMode);
+    if (hasPairingOverride) {
+      const nextShop = urlShop || existing.shopCode;
+      const nextSync =
+        urlSyncMode === 'supabase' || urlSyncMode === 'builtin' || urlSyncMode === 'offline'
+          ? urlSyncMode
+          : urlSbUrl && urlSbKey
+            ? 'supabase'
+            : existing.syncMode;
+      const nextServer = urlServer ?? existing.serverUrl ?? '';
+      const nextSbUrl = urlSbUrl ?? existing.supabaseUrl ?? '';
+      const nextSbKey = urlSbKey ?? existing.supabaseAnonKey ?? '';
+
+      if (
+        nextShop !== existing.shopCode ||
+        nextSync !== existing.syncMode ||
+        nextServer !== (existing.serverUrl ?? '') ||
+        nextSbUrl !== (existing.supabaseUrl ?? '') ||
+        nextSbKey !== (existing.supabaseAnonKey ?? '')
+      ) {
+        existing = {
+          ...existing,
+          shopCode: nextShop,
+          syncMode: nextSync,
+          serverUrl: nextServer,
+          supabaseUrl: nextSbUrl,
+          supabaseAnonKey: nextSbKey,
+          lastSyncedAt: 0
+        };
+        changed = true;
+      }
+    } else if (!existing.supabaseUrl && envSbUrl && envSbKey) {
       existing = {
         ...existing,
-        shopCode: urlShop,
-        serverUrl: urlServer ?? existing.serverUrl,
+        syncMode: 'supabase',
+        supabaseUrl: envSbUrl,
+        supabaseAnonKey: envSbKey,
         lastSyncedAt: 0
       };
       changed = true;
     }
+
     if (changed) {
-      await saveSettingsLocal(existing, true);
+      await saveSettingsLocal(existing, false);
     }
+  }
+
+  // Clean pairing params from address bar so future refreshes do not reset lastSyncedAt
+  if (
+    typeof window !== 'undefined' &&
+    params &&
+    (params.has('shop') || params.has('sync') || params.has('sbUrl') || params.has('sbKey') || params.has('server'))
+  ) {
+    params.delete('shop');
+    params.delete('sync');
+    params.delete('server');
+    params.delete('sbUrl');
+    params.delete('sbKey');
+    const cleanSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', nextUrl);
   }
 
   return existing;
